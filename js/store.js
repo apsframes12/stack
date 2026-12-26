@@ -81,13 +81,18 @@ export const saved = () => flushing || Promise.resolve();
 export function saveSettings(patch) { Object.assign(S.d.settings, patch); touch('stack.misc', { id: 'settings', value: S.d.settings }); commit(); }
 export async function saveKeys(patch) { Object.assign(S.d.keys, patch); if (S.demo) return; await store.meta('stack.keys', S.d.keys); commit(); }
 
+export function startFromHere() { const bs = [...(S.d.settings.baselines || []), { at: nowISO(), nw: Math.round(netWorth(S.d) * 100) / 100 }].slice(-20); saveSettings({ baselines: bs }); }
+export function undoBaseline() { const bs = (S.d.settings.baselines || []).slice(0, -1); saveSettings({ baselines: bs }); }
+export const hasCheckpoint = (id) => S.d.balances.some((b) => b.account_id === id);
 export const acct = (id) => S.d.accounts.find((a) => a.id === id);
 
 // ---- edits ------------------------------------------------------------------
 export function addAccount(a) { const p = PROVIDERS[a.provider] || PROVIDERS.other; const x = { id: uid(), kind: p.kind, color: p.color, counts: true, archived: false, sort: (Math.max(0, ...S.d.accounts.map((y) => y.sort)) + 10), created_at: nowISO(), ...a }; S.d.accounts.push(x); touch('accounts', x); commit(`Added ${x.name}`); return x; }
 export function updateAccount(id, patch) { const a = acct(id); Object.assign(a, patch); touch('accounts', a); commit(); }
-export function setBalance(accountId, balance, { at = nowISO(), source = 'manual', note = null } = {}) {
+export function setBalance(accountId, balance, { at = nowISO(), source = 'manual', note = null, correction = false } = {}) {
+  const a = acct(accountId); const before = a ? accountValue(a, S.d) : 0;
   const b = { id: uid(), account_id: accountId, at, balance: Math.round(+balance * 100) / 100, source, note, created_at: nowISO() };
+  if (correction) { b.correction = true; b.delta = Math.round((b.balance - before) * 100) / 100; }
   S.d.balances.push(b); touch('balances', b);
   commit(source === 'prices' ? null : `${acct(accountId)?.name} set to ${fmt(+balance)}`);
 }

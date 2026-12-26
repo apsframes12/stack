@@ -46,3 +46,8 @@ An iPhone Shortcut per app does the reading on the phone (no email, nothing leav
 ## Wishlist links
 
 Paste a product link on a wishlist item (or paste the link in Updates) and Stack looks up the product's photo, name and, when the page shows it, the price, through Microlink's free public preview API. Only the product link is sent. The photo is saved as a link on the device; if a site shares nothing or the photo stops loading, the card falls back to a letter tile and you can add your own photo. Tapping the photo opens the product page.
+
+## Reset gains and corrections
+
+- **Reset gains** (under the Home chart, or Accounts → Reset gains) starts the chart and the amount and percent gained over from now. Balances don't change. Each reset is kept in a list, and the last one can be undone.
+- **Fixing it, not a gain** on the balance screen changes a balance without counting the change as growth. It's on by default for an account's first balance and for the starting balances screen.

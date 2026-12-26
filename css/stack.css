@@ -250,3 +250,6 @@ html, body.hw { overflow-x: hidden; }
 .pv-row { display: flex; align-items: center; gap: 12px; min-height: 0; }
 .pv-row:empty { display: none; }
 .pv-row small { color: var(--ink-2); font-size: 13px; }
+.base-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; font-size: 13px; color: var(--ink-3); }
+.linkbtn { background: none; border: 0; padding: 6px 0; color: var(--accent); font: 500 13px var(--sans, inherit); cursor: pointer; }
+.base-row .linkbtn, button.linkbtn { color: var(--accent); background: none; }

@@ -150,6 +150,7 @@ function homeHTML() {
       <div class="delta-row" id="nwd">${empty ? '<span class="when">Add your balances to start tracking</span>' : delta(ch.abs, ch.pct, when(range, d))}</div>
       <div class="chartwrap" id="nwchart"></div>
       <div class="ranges">${Object.keys(M.RANGES).map((k) => `<button data-range="${k}" class="${k === range ? 'on' : ''}">${k}</button>`).join('')}</div>
+      ${empty ? '' : `<div class="base-row">${M.baselineAt(d) ? `<span>Counting gains since ${fdate(M.baselineAt(d))}</span>` : '<span>Counting gains since your first balances</span>'}<button class="linkbtn" id="resetgain">Reset gains</button></div>`}
     </section>
     <section class="home-right">
       ${empty ? '' : monthCard()}
@@ -213,6 +214,7 @@ function homeMount() {
   } });
   $$('[data-range]').forEach((b) => b.onclick = () => { range = b.dataset.range; if (DEMO) S.d.settings.range = range; else St.saveSettings({ range }); render(); });
   $$('[data-acct]').forEach((b) => b.onclick = () => accountSheet(St.acct(b.dataset.acct)));
+  $('#resetgain')?.addEventListener('click', baselineSheet);
   $('#alloc').addEventListener('click', (e) => { const b = e.target.closest('[data-am]'); if (b) $('#alloc').innerHTML = allocHTML(b.dataset.am); });
   bindEvRows();
   $('#startbal')?.addEventListener('click', setupSheet);
@@ -409,6 +411,7 @@ function accountsHTML() {
     <div class="opt-list">
       <button class="opt" id="o-imp"><span class="ic">${ic.file}</span><span><b>Import a statement</b><small>Fidelity, Chase, Venmo, Cash App or any spreadsheet</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
       <button class="opt" id="o-keys"><span class="ic">${ic.key}</span><span><b>Alpaca and live prices</b><small>${d.keys.liveKey ? 'Alpaca connected' : 'Connect Alpaca'} · ${d.keys.finnhubKey || d.keys.liveKey ? 'live prices on' : 'prices from your imports'}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <button class="opt" id="o-base"><span class="ic">${ic.refresh}</span><span><b>Reset gains</b><small>${M.baselineAt(S.d) ? 'Counting since ' + fdate(M.baselineAt(S.d)) : 'Start counting growth from today'}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
       <button class="opt" id="o-back"><span class="ic">${ic.cloud}</span><span><b>Backup</b><small>${ss.status === 'idle' ? 'Google Drive · saved ' + ago(new Date(ss.at).toISOString()) : ss.status === 'off' ? 'Only on this device right now' : ss.status === 'needs-auth' ? 'Google Drive · sign in again' : 'Google Drive · ' + ss.status}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
       <button class="opt" id="o-lock"><span class="ic">${ic.lock}</span><span><b>Lock Stack</b><small>Same passcode as The Avenue</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
       <div class="note" style="padding:0 4px">Stack only tracks. It never signs in to your bank or Fidelity, never stores passwords, and can't move money or place trades.</div>
@@ -421,6 +424,7 @@ function accountsMount() {
   $('#o-imp').onclick = () => importSheet();
   $('#o-keys').onclick = keysSheet;
   $('#o-back').onclick = backupSheet;
+  $('#o-base').onclick = baselineSheet;
   $('#o-lock').onclick = () => (DEMO ? toast('Sample mode') : lockNow());
 }
 
@@ -476,6 +480,20 @@ function txSheet(a, sign) {
     });
   });
 }
+function baselineSheet() {
+  const bs = S.d.settings.baselines || []; const last = bs[bs.length - 1];
+  const ch = M.change(M.series(S.d, 'ALL'));
+  sheet(`<h3>Reset your <i>gains</i></h3><p class="lede">Use this after setting things up or fixing a lot of balances. Your balances stay exactly as they are. The chart and the amount and percent gained start over from right now, at ${fmt(M.netWorth(S.d))}.</p>
+    <div class="form">${bs.length ? `<div class="field"><span>Past resets</span><div class="rows">${bs.slice().reverse().map((b, i) => `<div class="row"><span class="mid"><span class="nm">${fdate(new Date(b.at).getTime())}</span><span class="sub">${new Date(b.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}${i === 0 ? ' · current' : ''}</span></span><span class="rt"><div class="val">${amt(b.nw)}</div></span></div>`).join('')}</div></div>` : `<div class="note">Gains right now: ${fmt(ch.abs)} since your first balances.</div>`}</div>
+    <div class="actions">${last ? '<button class="btn" id="bl-undo">Undo last reset</button>' : ''}<button class="btn primary" id="bl-go">Start counting from here</button></div>`, (sh) => {
+    sh.querySelector('#bl-go').onclick = () => {
+      if (!sh.querySelector('#bl-go').dataset.sure) { sh.querySelector('#bl-go').dataset.sure = '1'; sh.querySelector('#bl-go').textContent = 'Tap again to reset gains to $0'; return; }
+      if (DEMO) S.d.settings.baselines = [...bs, { at: new Date().toISOString(), nw: M.netWorth(S.d) }]; else St.startFromHere();
+      closeSheet(); render(); toast('Gains reset. Counting from here.');
+    };
+    sh.querySelector('#bl-undo')?.addEventListener('click', () => { if (DEMO) S.d.settings.baselines = bs.slice(0, -1); else St.undoBaseline(); closeSheet(); render(); toast(`Back to counting from ${bs.length > 1 ? fdate(new Date(bs[bs.length - 2].at).getTime()) : 'your first balances'}`); });
+  });
+}
 function balanceSheet(a) {
   const target = a || S.d.accounts.find((x) => !x.archived && x.kind !== 'brokerage');
   const cur = target ? M.accountValue(target, S.d) : 0;
@@ -483,16 +501,20 @@ function balanceSheet(a) {
     <label class="field"><span>Account</span><select class="input" id="b-acct">${acctOptions(target?.id)}</select></label>
     <div class="moneyin huge"><input class="input big-in" id="b-amt" inputmode="decimal" placeholder="${cur ? cur.toFixed(2) : '0.00'}" autofocus></div>
     ${target?.kind === 'brokerage' && S.d.holdings.some((h) => h.account_id === target.id) ? '<div class="note">This account has holdings, so its value comes from them and prices. A typed balance is used for the history chart.</div>' : ''}
+    <label class="toggle"><span><b>Fixing it, not a gain</b><div class="note" style="margin:2px 0 0">Changes the balance without counting it as money gained or lost.</div></span><input type="checkbox" id="b-corr" ${(target && !St.hasCheckpoint(target.id)) ? 'checked' : ''}></label>
   </div><div class="actions"><button class="btn primary" id="b-save">Save balance</button></div>`, (sh) => {
-    sh.querySelector('#b-save').onclick = guard(() => { const v = num(sh.querySelector('#b-amt').value); if (v == null) throw new Error('Type a balance'); St.setBalance(sh.querySelector('#b-acct').value, v); closeSheet(); toast('Balance saved'); });
+    const sel = sh.querySelector('#b-acct'), cb = sh.querySelector('#b-corr');
+    sel.addEventListener('change', () => { cb.checked = !St.hasCheckpoint(sel.value); });
+    sh.querySelector('#b-save').onclick = guard(() => { const v = num(sh.querySelector('#b-amt').value); if (v == null) throw new Error('Type a balance'); St.setBalance(sel.value, v, { correction: cb.checked }); closeSheet(); toast(cb.checked ? 'Balance fixed, not counted as a gain' : 'Balance saved'); });
   });
 }
 function setupSheet() {
   const list = S.d.accounts.filter((a) => !a.archived && a.kind !== 'paper').sort((a, b) => a.sort - b.sort);
   sheet(`<h3>Your <i>balances</i></h3><p class="lede">Fill in what you know. Leave any blank and add it later.</p><div class="form">
     ${list.map((a) => `<label class="field"><span style="display:flex;align-items:center;gap:8px">${markHTML(a, true)} ${esc(a.name)}</span><div class="moneyin"><input class="input" inputmode="decimal" data-sb="${a.id}" placeholder="0.00"></div></label>`).join('')}
+    <label class="toggle"><span><b>Starting balances, not gains</b><div class="note" style="margin:2px 0 0">Changes the balance without counting it as money gained or lost.</div></span><input type="checkbox" id="sb-corr" ${true ? 'checked' : ''}></label>
   </div><div class="actions"><button class="btn primary" id="sb-save">Save</button></div><div class="note">Fidelity: type its total for now, or import a positions file on the Invest tab to see every ETF and fund.</div>`, (sh) => {
-    sh.querySelector('#sb-save').onclick = guard(() => { let n = 0; $$('[data-sb]', sh).forEach((i) => { const v = num(i.value); if (v != null) { St.setBalance(i.dataset.sb, v); n++; } }); closeSheet(); toast(n ? `Saved ${n} balance${n > 1 ? 's' : ''}` : 'Nothing to save'); });
+    sh.querySelector('#sb-save').onclick = guard(() => { let n = 0; const corr = sh.querySelector('#sb-corr').checked; $$('[data-sb]', sh).forEach((i) => { const v = num(i.value); if (v != null) { St.setBalance(i.dataset.sb, v, { correction: corr }); n++; } }); closeSheet(); toast(n ? `Saved ${n} balance${n > 1 ? 's' : ''}` : 'Nothing to save'); });
   });
 }
 function moveSheet() {
@@ -780,14 +802,17 @@ const thumb = (x, icn) => (!x.photo && safeUrl(x.image))
 async function linkPreview(url) {
   if (!safeUrl(url)) return null;
   try {
-    const r = await fetch('https://api.microlink.io/?url=' + encodeURIComponent(url), { headers: { accept: 'application/json' } });
+    const q = new URLSearchParams({ url, 'data.p1.selector': 'meta[property="product:price:amount"]', 'data.p1.attr': 'content', 'data.p2.selector': 'meta[property="og:price:amount"]', 'data.p2.attr': 'content', 'data.p3.selector': '[itemprop="price"]', 'data.p3.attr': 'content', 'data.brand.selector': 'meta[property="og:site_name"]', 'data.brand.attr': 'content' });
+    const r = await fetch('https://api.microlink.io/?' + q, { headers: { accept: 'application/json' } });
     if (!r.ok) return null; const j = await r.json(); if (j.status !== 'success' || !j.data) return null;
     const d = j.data; const img = safeUrl(d.image?.url) || safeUrl(d.logo?.url && d.image?.url) || null;
     let title = String(d.title || '').replace(/\s+/g, ' ').trim();
     title = title.replace(/\s*[|·–—-]\s*(Amazon\.com|Amazon|Best Buy|Target|Walmart\.com|Walmart|Nike\.com|Apple|eBay)\b.*$/i, '').replace(/^Amazon\.com\s*:\s*/i, '');
     if (title.length > 70) title = title.slice(0, 70).replace(/[\s,;:.-]+\S*$/, '') + '…';
+    const metaP = [d.p1, d.p2, d.p3].map((x) => parseFloat(String(x ?? '').replace(/[^\d.]/g, ''))).find((x) => Number.isFinite(x) && x > 0);
     const m = `${d.title || ''} ${d.description || ''}`.match(/\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d{2})?)/);
-    return { image: img, title: title || null, price: m ? +m[1].replace(/,/g, '') : null, site: d.publisher || new URL(url).hostname.replace(/^www\./, '') };
+    const price = metaP ?? (m ? +m[1].replace(/,/g, '') : null);
+    return { image: img, title: title || null, price: price != null ? Math.round(price * 100) / 100 : null, site: d.brand || d.publisher || new URL(url).hostname.replace(/^www\./, '') };
   } catch { return null; }
 }
 let previewBusy = false;
@@ -817,7 +842,7 @@ function listsHTML() {
        <div class="delta-row"><span class="when">${active.length} thing${active.length === 1 ? '' : 's'} to get rid of${made ? ` · <span class="up amt">${fmt(made)}</span> made from sales so far` : ''}</span></div></section>`;
   const wishCard = (w) => { const can = w.price && cash >= w.price; const [pl, pc] = PRI[w.priority] || PRI.medium;
     return `<div class="li-card" data-wedit="${w.id}">${thumb(w)}<div class="mid"><div class="nm">${esc(w.name)}</div>
-      <div class="sub"><span class="pri ${pc}">${pl}</span>${w.target_date ? ` · by ${fdate(new Date(w.target_date + 'T12:00').getTime())}` : ''}${w.price && cash ? ` · ${can ? '<span class="up">you can cover it</span>' : `${Math.round((w.price / cash) * 100)}% of your cash`}` : ''}</div>
+      <div class="sub"><span class="pri ${pc}">${pl}</span>${w.site ? ` · ${esc(w.site)}` : ''}${w.price && cash ? ` · ${can ? '<span class="up">you can cover it</span>' : `${Math.round((w.price / cash) * 100)}% of your cash`}` : ''}</div>
       <div class="li-acts"><button class="btn sm primary" data-buy="${w.id}">${ic.bag}Buy</button><button class="btn sm ghost" data-wrm="${w.id}">Remove</button>${w.url && !(safeUrl(w.image) && !w.photo) ? `<a class="btn sm ghost" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">${ic.link}</a>` : ''}</div></div>
       <div class="rt"><div class="val">${w.price != null ? amt(w.price) : '<span class="faint">No price</span>'}</div></div></div>`; };
   const sellCard = (x) => `<div class="li-card ${x.status === 'donated' || x.status === 'kept' ? 'dim' : ''}" data-sedit="${x.id}">${thumb(x)}<div class="mid"><div class="nm">${esc(x.name)}</div>
@@ -865,12 +890,12 @@ function bindPhoto(sh, holder) { sh.querySelector('#ph-in').onchange = async (e)
 function wishSheet(w = null, pre = {}) {
   const hold = { photo: w?.photo || null, image: w?.image || null, site: w?.site || null };
   sheet(`<h3>${w ? esc(w.name) : 'Add to your <i>wishlist</i>'}</h3><div class="form">
-    <label class="field"><span>What is it</span><input class="input" id="w-n" value="${esc(w?.name || '')}" placeholder="AirPods Max" autofocus></label>
-    <div class="two"><label class="field"><span>Price</span><div class="moneyin"><input class="input" id="w-p" inputmode="decimal" value="${w?.price ?? ''}" placeholder="549"></div></label>
-    <label class="field"><span>Want it by</span><input class="input" id="w-d" type="date" value="${w?.target_date || ''}"></label></div>
-    <div class="field"><span>How much you want it</span><div class="seg" id="w-pr">${['high', 'medium', 'low'].map((k) => `<button data-p="${k}" class="${(w?.priority || 'medium') === k ? 'on' : ''}">${PRI[k][0]}</button>`).join('')}</div></div>
-    <label class="field"><span>Link</span><input class="input" id="w-u" value="${esc(w?.url || pre.url || '')}" placeholder="Paste the product link" inputmode="url"></label>
+    <label class="field"><span>Product link</span><input class="input" id="w-u" value="${esc(w?.url || pre.url || '')}" placeholder="Paste the product link" inputmode="url" autofocus></label>
     <div class="pv-row" id="w-pv">${hold.image ? `<span class="thumb pv lg"><img src="${esc(hold.image)}" alt="" referrerpolicy="no-referrer" data-ph="?"></span><small>Photo from ${esc(hold.site || 'the link')}</small>` : ''}</div>
+    <label class="field"><span>What is it</span><input class="input" id="w-n" value="${esc(w?.name || '')}" placeholder="Fills in from the link"></label>
+    <div class="two"><label class="field"><span>Price</span><div class="moneyin"><input class="input" id="w-p" inputmode="decimal" value="${w?.price ?? ''}" placeholder="0.00"></div></label>
+    <label class="field"><span>Store</span><input class="input" id="w-st" value="${esc(w?.site || '')}" placeholder="Fills in from the link"></label></div>
+    <div class="field"><span>How much you want it</span><div class="seg" id="w-pr">${['high', 'medium', 'low'].map((k) => `<button data-p="${k}" class="${(w?.priority || 'medium') === k ? 'on' : ''}">${PRI[k][0]}</button>`).join('')}</div></div>
     ${photoField(hold.photo)}
   </div><div class="actions">${w ? `<button class="btn" id="w-rm">Remove</button>` : ''}<button class="btn primary" id="w-s">Save</button></div>`, (sh) => {
     let pri = w?.priority || 'medium';
@@ -887,6 +912,7 @@ function wishSheet(w = null, pre = {}) {
       const n = sh.querySelector('#w-n'), pr = sh.querySelector('#w-p');
       if (pv?.title && !n.value.trim()) n.value = pv.title;
       if (pv?.price && !pr.value.trim()) pr.value = pv.price;
+      const st = sh.querySelector('#w-st'); if (pv?.site && !st.value.trim()) st.value = pv.site;
       pvBox.innerHTML = hold.image ? `<span class="thumb pv lg"><img src="${esc(hold.image)}" alt="" referrerpolicy="no-referrer" data-ph="?"></span><small>Photo from ${esc(hold.site || 'the link')}${pv?.price ? ' · price found' : ''}</small>` : `<span class="thumb lg ph">${ic.bag}</span><small>${DEMO ? 'Sample mode skips the lookup.' : 'That site didn\u2019t share a photo. You can add your own below.'}</small>`;
     };
     const u0 = sh.querySelector('#w-u'); u0.addEventListener('change', look); u0.addEventListener('paste', () => setTimeout(look, 30)); u0.addEventListener('blur', look);
@@ -896,7 +922,7 @@ function wishSheet(w = null, pre = {}) {
       const url = sh.querySelector('#w-u').value.trim();
       if (url && !safeUrl(url)) return toast('Links start with https://');
       if (url && url !== lastUrl) await look();
-      const rec = { ...(w || { status: 'wanted', created_at: new Date().toISOString(), source: 'manual' }), name, price: num(sh.querySelector('#w-p').value), target_date: sh.querySelector('#w-d').value || null, priority: pri, url: url || null, photo: hold.photo, image: url ? hold.image : null, site: url ? hold.site : null, preview_at: url && lastUrl === url ? new Date().toISOString() : (w?.preview_at || null) };
+      const rec = { ...(w || { status: 'wanted', created_at: new Date().toISOString(), source: 'manual' }), name, price: num(sh.querySelector('#w-p').value), priority: pri, url: url || null, photo: hold.photo, image: url ? hold.image : null, site: sh.querySelector('#w-st').value.trim() || (url ? hold.site : null), preview_at: url && lastUrl === url ? new Date().toISOString() : (w?.preview_at || null) };
       await putRec('stack.wishlist', rec); closeSheet(); toast(w ? 'Saved' : `Added ${name} to your wishlist`);
     };
     sh.querySelector('#w-rm')?.addEventListener('click', async () => { if (!confirm(`Take ${w.name} off your wishlist?`)) return; await removeRec('stack.wishlist', w.id); closeSheet(); });

@@ -76,9 +76,14 @@ export function firstMoment(d, acct) {
 export const RANGES = { '1W': 7, '1M': 30, '3M': 91, 'YTD': 'ytd', '1Y': 365, 'ALL': 'all' };
 
 // When tracking really began: the first balance you entered (money before that point isn't known).
-export function trackStart(d, acct) {
+export const baselineAt = (d) => { const bs = d.settings?.baselines || []; return bs.length ? t(bs[bs.length - 1].at) : 0; };
+export function trackStart(d, acct) { return Math.max(trackStart0(d, acct), baselineAt(d)); }
+function trackStart0(d, acct) {
   if (!acct) {   // net worth: from when every counted account had a known value
-    const xs = counted(d).filter((a) => d.balances.some((b) => b.account_id === a.id) || d.transactions.some((x) => x.account_id === a.id) || (a.kind === 'brokerage' && d.live?.[a.provider])).map((a) => trackStart(d, a));
+    const opening = (a) => { let f = null; for (const b of d.balances) if (b.account_id === a.id && (!f || t(b.at) < t(f.at))) f = b; return f; };
+    const xs = counted(d).filter((a) => d.balances.some((b) => b.account_id === a.id) || d.transactions.some((x) => x.account_id === a.id) || (a.kind === 'brokerage' && d.live?.[a.provider]))
+      .filter((a) => !opening(a)?.correction).map((a) => trackStart0(d, a));
+    if (!xs.length && d.balances.length) return Math.min(...d.balances.map((b) => t(b.at)));
     return xs.length ? Math.max(...xs) : Date.now();
   }
   const id = acct?.id;
@@ -106,15 +111,24 @@ export function series(d, key = '1M', acct = null) {
   const now = Date.now();
   const span = now - start;
   const steps = Math.min(120, Math.max(8, Math.round(span / DAY)));
+  const base = baselineAt(d);
   const out = [];
   for (let i = 0; i <= steps; i++) {
     const at = i === steps ? now : start + (span * i) / steps;
-    const v = acct ? accountValue(acct, d, at) : netWorth(d, at);
+    const ev = i === steps ? at : Math.max(at, Math.min(base, now));   // nothing before a gains reset counts
+    const v = (acct ? accountValue(acct, d, ev) : netWorth(d, ev)) + corrAfter(d, ev, acct);
     out.push([at, v]);
   }
   return out;
 }
 
+// A balance marked as a correction (or a new account's opening) isn't growth: earlier points are shifted by it,
+// so the chart has no jump and gains leave it out.
+export function corrAfter(d, at, acct) {
+  const ids = new Set(acct ? [acct.id] : counted(d).map((a) => a.id)); const now = Date.now(); let s = 0;
+  for (const b of d.balances) if (b.correction && b.delta && ids.has(b.account_id) && t(b.at) > at && t(b.at) <= now) s += +b.delta;
+  return s;
+}
 export function change(pts) {
   if (!pts.length) return { abs: 0, pct: 0 };
   const first = pts.find((p) => Math.abs(p[1]) > 0.004) || pts[0];   // skip the empty days before tracking began
