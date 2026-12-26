@@ -291,7 +291,7 @@ function swingHTML(book, swingH) {
   const openList = book.open.length ? book.open : swingH.map((h) => ({ symbol: h.symbol, qty: +h.quantity, buy: h.cost && h.quantity ? h.cost / h.quantity : null, price: h.price, pl: h.gain, plPct: h.gainPct, days: h.opened_at ? Math.round((Date.now() - new Date(h.opened_at)) / M.DAY) : null }));
   return `<div class="stats">
       <div class="stat"><div class="kicker">Realized</div><b class="${chgCls(book.realized)} amt">${fmt(book.realized, { sign: true, cents: false })}</b><small>${book.closed.length} closed</small></div>
-      <div class="stat"><div class="kicker">Win rate</div><b>${winTxt}</b><small>of closed trades</small></div>
+      <div class="stat"><div class="kicker">Win rate</div><b>${winTxt}</b><small>of trades</small></div>
       <div class="stat"><div class="kicker">Avg hold</div><b>${book.avgDays == null ? '—' : Math.round(book.avgDays) + 'd'}</b><small>per trade</small></div>
     </div>
     <div class="sec-h" style="margin-top:18px"><span class="kicker">Open</span></div>
