@@ -1,7 +1,11 @@
 /* The Hideaway design system — shared by Docket, Fit Check, Jarvis and Stack.
    Copy this file into each app repo as kit/hideaway.css. Set the app accent with
    <body class="hw" style="--accent:#5b8cff"> (or in the app's own CSS). */
-@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
+/* Fonts are self-hosted in kit/fonts (SIL Open Font License), so the apps work offline and load fast. */
+@font-face { font-family: "Fraunces"; src: url("fonts/fraunces-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Fraunces"; src: url("fonts/fraunces-latin-wght-italic.woff2") format("woff2"); font-weight: 100 900; font-style: italic; font-display: swap; }
+@font-face { font-family: "Inter Tight"; src: url("fonts/inter-tight-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url("fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 100 800; font-style: normal; font-display: swap; }
 
 :root {
   /* surfaces */
@@ -35,6 +39,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body.hw { background: var(--bg); color: var(--ink); font: 400 15px/1.45 var(--ui); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overscroll-behavior: none; }
 .hw button, .hw input, .hw select, .hw textarea { font: inherit; color: inherit; }
@@ -74,14 +79,14 @@ body.hw { background: var(--bg); color: var(--ink); font: 400 15px/1.45 var(--ui
 /* fields */
 .hw .field { display: flex; flex-direction: column; gap: 6px; }
 .hw .field > span { font-size: 12px; font-weight: 600; color: var(--ink-3); letter-spacing: .02em; }
-.hw .input, .hw select.input, .hw textarea.input { width: 100%; min-height: 44px; padding: 10px 13px; border-radius: var(--r); border: 1px solid var(--line); background: var(--bg-2); outline: none; font-size: 16px; transition: border-color .2s; }
+.hw .input, .hw select.input, .hw textarea.input { width: 100%; min-width: 0; min-height: 44px; padding: 10px 13px; border-radius: var(--r); border: 1px solid var(--line); background: var(--bg-2); outline: none; font-size: 16px; transition: border-color .2s; }
 .hw textarea.input { resize: vertical; min-height: 96px; line-height: 1.5; }
 .hw .input:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
 
 /* sheet (bottom on phone, right panel on desktop) */
 .hw .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 40; opacity: 0; transition: opacity .25s; }
 .hw .scrim.show { opacity: 1; }
-.hw .sheet { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 92dvh; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 10px 18px calc(22px + var(--safe-b)); transform: translateY(102%); transition: transform .32s var(--ease); box-shadow: var(--shadow); }
+.hw .sheet { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 92dvh; overflow-y: auto; overflow-x: hidden; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 10px 18px calc(22px + var(--safe-b)); transform: translateY(102%); transition: transform .32s var(--ease); box-shadow: var(--shadow); }
 .hw .sheet.show { transform: none; }
 .hw .sheet .grab { width: 38px; height: 5px; border-radius: 9px; background: var(--line-2); margin: 0 auto 12px; }
 @media (min-width: 900px) {

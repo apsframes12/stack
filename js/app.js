@@ -1,6 +1,8 @@
 // Stack — the app. Home (net worth), Invest (Fidelity + swing trades + Bell), Activity, Accounts.
 import { unlock, lockNow, isUnlocked } from '../kit/lock.js';
 import { store, sync } from '../kit/store.js';
+import { act, drainInbox } from '../kit/hideaway.js';
+import { apply as kitApply } from '../kit/stack-actions.js';
 import { google } from '../kit/google.js';
 import { APPS, HIDEAWAY } from '../kit/config.js';
 import * as M from './model.js';
@@ -213,10 +215,15 @@ function homeMount() {
     prev.className = 'say-prev' + (inp.value.trim() ? ' show' : '') + (inp.value.trim() && !cur ? ' err' : '');
     prev.innerHTML = cur ? `<span>${esc(describe(cur))}</span>` : `<span class="muted">Try "got $40 cash", "spent 12 on Venmo", "Chase is 842", "moved 50 from cash to Chase"</span>`;
   });
-  const doIt = () => {
+  const doIt = async () => {
     if (!cur) return;
-    try { const [type, p] = fromSay(cur); const r = apply(type, p, inp.value, 'app'); toast(r.say || 'Saved'); inp.value = ''; cur = null; prev.className = 'say-prev'; btn.disabled = true; }
-    catch (e) { toast(e.message); }
+    const [type, p] = fromSay(cur); const said = inp.value;
+    inp.value = ''; cur = null; prev.className = 'say-prev'; btn.disabled = true;
+    if (DEMO) { try { toast(apply(type, p, said, 'app').say); } catch (e) { toast(e.message); } return; }
+    await St.saved();
+    const rec = await act(type, p, said, 'stack');
+    await reload();
+    toast(rec.status === 'applied' ? (rec.result?.say || 'Saved') : (rec.error || 'That didn\u2019t work'));
   };
   btn.onclick = doIt; inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doIt(); });
 }
@@ -663,13 +670,10 @@ let inboxBusy = false;
 async function runInbox() {
   if (DEMO || inboxBusy) return; inboxBusy = true;
   try {
-    const acts = (await store.all('hideaway.actions')).filter((a) => (a.target === 'stack' || String(a.type).startsWith('stack.')) && (a.status || 'pending') === 'pending');
-    for (const a of acts.sort((x, y) => (x.created_at || 0) > (y.created_at || 0) ? 1 : -1)) {
-      let upd;
-      try { const r = apply(a.type, a.payload || {}, a.said, a.source || 'jarvis'); upd = { ...a, status: 'applied', result: r, applied_at: new Date().toISOString() }; toast(r.say || 'Jarvis added it'); }
-      catch (e) { upd = { ...a, status: 'failed', error: e.message }; }
-      await store.put('hideaway.actions', upd);
-    }
+    await St.saved();
+    let last = null;
+    const n = await drainInbox('stack', async (st, a) => { const r = await kitApply(st, a); last = r; return r; });
+    if (n) { await reload(); if (last?.say) toast('Jarvis: ' + last.say); }
   } finally { inboxBusy = false; }
 }
 
@@ -691,9 +695,10 @@ async function start() {
   St.on(() => { clearTimeout(t); t = setTimeout(render, 30); });
   store.on(async (cols, remote) => {
     if ([...cols].some((c) => c === 'hideaway.actions')) runInbox();
-    if (remote && [...cols].some((c) => c.startsWith('stack.'))) { await St.saved(); await reload(); }
+    if ((remote || !S.flushing) && [...cols].some((c) => c.startsWith('stack.'))) { await St.saved(); await reload(); }
   });
   sync.auto(['stack']);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { runInbox(); St.saved().then(reload); } });
   sync.onState(() => { if (view === 'accounts') render(); });
   if (!back) google.renewIfNeeded('drive');
   runInbox();

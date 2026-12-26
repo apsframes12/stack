@@ -1,6 +1,6 @@
 // Stack offline shell. App files only; your data is in IndexedDB, never in this cache.
-const V = 'stack-v1';
-const SHELL = ['./', 'index.html', 'css/stack.css', 'kit/hideaway.css', 'kit/lock.js', 'kit/store.js', 'kit/google.js', 'kit/config.js',
+const V = 'stack-v2';
+const SHELL = ['./', 'index.html', 'css/stack.css', 'kit/hideaway.css', 'kit/lock.js', 'kit/store.js', 'kit/google.js', 'kit/config.js', 'kit/hideaway.js', 'kit/stack-actions.js', 'kit/fonts/inter-tight-latin-wght-normal.woff2', 'kit/fonts/jetbrains-mono-latin-wght-normal.woff2', 'kit/fonts/fraunces-latin-wght-normal.woff2', 'kit/fonts/fraunces-latin-wght-italic.woff2',
   'js/app.js', 'js/model.js', 'js/store.js', 'js/charts.js', 'js/say.js', 'js/actions.js', 'js/importers.js', 'js/demo.js',
   'icons/icon-192.png', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });

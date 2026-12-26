@@ -8,8 +8,10 @@
 // Merge rule: newest `updated_at` wins, record by record.
 import { google, NeedsGoogle } from './google.js';
 
-const DBN = 'hideaway', VER = 1;
+let DBN = 'hideaway'; const VER = 1;
 let dbp = null;
+// Demo/preview pages use their own database so they never touch real data.
+export const useDatabase = (name) => { if (!dbp) DBN = name; };
 const open = () => dbp || (dbp = new Promise((res, rej) => {
   const r = indexedDB.open(DBN, VER);
   r.onupgradeneeded = () => {

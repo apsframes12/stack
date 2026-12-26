@@ -49,6 +49,10 @@ export async function load() {
 function touch(key, ...recs) { const m = S.dirty.get(key) || new Map(); for (const r of recs) m.set(r.id, r); S.dirty.set(key, m); }
 let flushing = null;
 async function flush() {
+  S.flushing = true;
+  try { await flushNow(); } finally { S.flushing = false; }
+}
+async function flushNow() {
   const jobs = [...S.dirty.entries()]; S.dirty.clear();
   for (const [key, m] of jobs) {
     const col = COLS[key] || key;
