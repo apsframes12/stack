@@ -1,4 +1,4 @@
-// Stack's public contract. Any Hideaway app (Jarvis) can import this to update Stack.
+// Stack's public contract. Any Hideaway app can import this to update Stack; Stack's Tell Stack box uses it too.
 // apply(store, { type, payload, said, source }) -> { say, ... }   (throws on unknown type or bad input)
 // Collections: 'stack.accounts', 'stack.balances', 'stack.transactions', 'stack.holdings', 'stack.trades', 'stack.prices'.
 // Tracking only: nothing here can move real money or place a trade.
@@ -66,12 +66,12 @@ export async function summary(store) {
 const amount = (v) => { const n = Math.abs(parseFloat(String(v ?? '').replace(/[$,\s]/g, ''))); if (!isFinite(n) || !n) throw new Error('Need an amount'); return r2(n); };
 const when = (d) => (d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d).toISOString() : new Date().toISOString());
 
-export async function apply(store, { type, payload = {}, said = null, source = 'jarvis' } = {}) {
+export async function apply(store, { type, payload = {}, said = null, source = 'app' } = {}) {
   const verb = String(type).replace(/^stack\./, '');
   const p = payload || {};
   if (verb === 'summary') return summary(store);
   const list = await accounts(store);
-  const src = source === 'jarvis' ? 'jarvis' : 'manual';
+  const src = source === 'stack' ? 'manual' : 'app';
   const note = (p.note ?? '').toString().trim().slice(0, 80) || null;
   const after = async (a) => { const s = await summary(store); const me = s.accounts.find((x) => x.id === a.id); return { account: a.name, balance: me?.balance ?? null, net_worth: s.net_worth }; };
   let a = null;

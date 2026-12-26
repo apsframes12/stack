@@ -233,7 +233,7 @@ function evRow(e) {
   const a = e.acct || { name: '?', provider: 'other' };
   const sign = e.type === 'checkpoint' ? '' : e.amount > 0 ? 'pos' : '';
   const value = e.type === 'checkpoint' ? `<div class="val">${amt(e.amount)}</div><div class="chg flatc">balance</div>` : `<div class="val ${sign}">${amt(e.amount, { sign: true })}</div>`;
-  return `<button class="row ev" data-ev="${e.table}:${e.id}">${markHTML(a, true)}<span class="mid"><span class="nm">${esc(e.title)}${e.source === 'jarvis' ? '<span class="tag j">Jarvis</span>' : ''}</span><span class="sub">${esc(a.name)} · ${fdate(e.at)}</span></span><span class="rt">${value}</span></button>`;
+  return `<button class="row ev" data-ev="${e.table}:${e.id}">${markHTML(a, true)}<span class="mid"><span class="nm">${esc(e.title)}</span><span class="sub">${esc(a.name)} · ${fdate(e.at)}</span></span><span class="rt">${value}</span></button>`;
 }
 function bindEvRows(root = document) { $$('[data-ev]', root).forEach((b) => b.onclick = () => eventSheet(...b.dataset.ev.split(':'))); }
 
@@ -343,7 +343,7 @@ function activityHTML() {
       ${d.accounts.filter((a) => !a.archived).map((a) => `<button class="chip ${actFilter === a.id ? 'on' : ''}" data-af="${a.id}">${esc(a.name)}</button>`).join('')}
     </div>
     <div class="card sec" style="margin-top:8px">${groups.length ? groups.map((g) => `<div class="kicker day-h">${g.k === today ? 'Today' : g.k === yest ? 'Yesterday' : new Date(g.at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: new Date(g.at).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined })}</div><div class="rows">${g.items.map(evRow).join('')}</div>`).join('')
-      : `<div class="empty"><div class="ill">${ic.activity}</div>Every change shows up here: money in and out, balance updates, trades and what Jarvis adds.</div>`}</div></div>`;
+      : `<div class="empty"><div class="ill">${ic.activity}</div>Every change shows up here: money in and out, balance updates and trades.</div>`}</div></div>`;
 }
 function activityMount() { $$('[data-af]').forEach((b) => b.onclick = () => { actFilter = b.dataset.af || null; render(); }); bindEvRows(); }
 
@@ -396,7 +396,7 @@ const guard = (fn) => (...a) => { if (DEMO) { toast('Sample mode: nothing is sav
 
 function addSheet() {
   const o = (id, icn, b, s) => `<button class="opt" id="${id}"><span class="ic">${icn}</span><span><b>${b}</b><small>${s}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>`;
-  sheet(`<h3>Add or <i>update</i></h3><p class="lede">Jarvis can do all of this by voice too.</p><div class="opt-list">
+  sheet(`<h3>Add or <i>update</i></h3><p class="lede">Or just type it in the Tell Stack box on Home.</p><div class="opt-list">
     ${o('a-in', ic.in, 'Money in', 'Got paid, cash gift, sold something')}
     ${o('a-out', ic.out, 'Money out', 'Spent or sent money')}
     ${o('a-bal', ic.pen, 'Update a balance', 'Type what an account shows now')}
@@ -562,7 +562,7 @@ function eventSheet(table, id) {
     <div class="big" style="font-size:36px">${table === 'stack_transactions' && v > 0 ? '<span class="d">+</span>' : ''}${bigMoney(v)}</div>
     <table class="prev-table"><tr><td class="muted">Date</td><td>${new Date(rec.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>
     ${table === 'stack_trades' ? `<tr><td class="muted">Shares</td><td>${+rec.quantity} at ${fmt(+rec.price)}</td></tr><tr><td class="muted">Kind</td><td>${rec.bucket === 'long' ? 'Long-term' : 'Swing trade'}</td></tr>` : ''}
-    <tr><td class="muted">Added by</td><td>${({ jarvis: 'Jarvis', csv: 'Import', manual: 'You', prices: 'Stack' })[rec.source] || 'You'}</td></tr></table>
+    <tr><td class="muted">Added by</td><td>${({ app: 'Another app', jarvis: 'Another app', csv: 'Import', manual: 'You', prices: 'Stack' })[rec.source] || 'You'}</td></tr></table>
     <div class="actions"><button class="btn danger" id="ev-del">${ic.trash}Delete</button><button class="btn" data-x2>Done</button></div>`, (sh) => {
     sh.querySelector('[data-x2]').onclick = closeSheet;
     sh.querySelector('#ev-del').onclick = guard(() => { St.remove(table, id); closeSheet(); toast('Deleted'); });
@@ -665,7 +665,7 @@ function toast(msg, ms = 2600) {
   t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms);
 }
 
-// ---------- Jarvis inbox: apply pending 'stack.*' actions from the shared store ----------
+// ---------- inbox: apply pending 'stack.*' actions from the shared store ----------
 let inboxBusy = false;
 async function runInbox() {
   if (DEMO || inboxBusy) return; inboxBusy = true;
@@ -673,7 +673,7 @@ async function runInbox() {
     await St.saved();
     let last = null;
     const n = await drainInbox('stack', async (st, a) => { const r = await kitApply(st, a); last = r; return r; });
-    if (n) { await reload(); if (last?.say) toast('Jarvis: ' + last.say); }
+    if (n) { await reload(); if (last?.say) toast(last.say); }
   } finally { inboxBusy = false; }
 }
 

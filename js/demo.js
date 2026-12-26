@@ -19,7 +19,7 @@ export function demoData() {
   balances.push({ id: id(), account_id: 'ca', at: iso(70), balance: 22.5, source: 'manual' });
   [[55, 25, 'Lawn · Dad'], [30, -8.5, 'Chipotle'], [12, 40, 'Shoe resale']].forEach(([d, a, t]) => transactions.push({ id: id(), account_id: 'ca', at: iso(d), amount: a, kind: a > 0 ? 'income' : 'spend', description: t, source: 'csv' }));
   balances.push({ id: id(), account_id: 'h', at: iso(100), balance: 140, source: 'manual' });
-  [[60, 100, 'Birthday money', 'manual'], [33, -40, 'Movies', 'manual'], [1, 100, 'Got $100 cash', 'jarvis'], [7, 50, 'Christmas money from grandma', 'jarvis']].forEach(([d, a, t, s]) => transactions.push({ id: id(), account_id: 'h', at: iso(d, 18), amount: a, kind: a > 0 ? 'income' : 'spend', description: t, source: s }));
+  [[60, 100, 'Birthday money', 'manual'], [33, -40, 'Movies', 'manual'], [1, 100, 'Got $100 cash', 'manual'], [7, 50, 'Christmas money from grandma', 'manual']].forEach(([d, a, t, s]) => transactions.push({ id: id(), account_id: 'h', at: iso(d, 18), amount: a, kind: a > 0 ? 'income' : 'spend', description: t, source: s }));
   transactions.push({ id: id(), account_id: 'h', at: iso(15, 16), amount: -200, kind: 'transfer', description: 'To Chase', source: 'manual' });
   transactions.push({ id: id(), account_id: 'c', at: iso(15, 16), amount: 200, kind: 'transfer', description: 'From cash on hand', source: 'manual' });
   // Fidelity history (daily snapshots) gently rising with wiggle

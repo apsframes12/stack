@@ -7,7 +7,7 @@ Live: https://apsframes12.github.io/stack/ · Sample data: https://apsframes12.g
 - **Invest:** Fidelity ETFs and index funds (value, gain, share of the account) and swing trades (open, closed, realized gain, win rate, average hold).
 - **Bell** is Alpaca paper money, so it's shown but not counted in net worth unless turned on.
 - **Activity** timeline, this month's money in and out, where-it-sits donut.
-- **Tell Stack** box and **Jarvis**: "I just got $100 cash", "Chase is 842", "moved 50 from cash to Chase".
+- **Tell Stack** box: "I just got $100 cash", "Chase is 842", "moved 50 from cash to Chase".
 
 ## Where the data lives
 Only on the device, in the shared Hideaway store (IndexedDB `hideaway`, collections `stack.*`), behind the
@@ -23,7 +23,7 @@ Alpaca calls are read-only GETs to the paper API.
 - CSV imports, read in the browser: Fidelity positions + activity, Chase checking/savings and card, Venmo statement, Cash App activity, or any spreadsheet.
 - Live prices: Alpaca market data with Bell's paper key, or a free Finnhub key. Otherwise prices come from the last import.
 
-## Jarvis / other apps
+## Other Hideaway apps
 Put a record in `hideaway.actions` with `target: 'stack'`, `status: 'pending'`, `type`, `payload`. Stack applies it next time it's open
 (or right away if it's open) and writes back `status` and `result.say`. Verbs are listed in `js/actions.js`:
 `stack.add_cash`, `stack.add_money`, `stack.spend`, `stack.set_balance`, `stack.move`, `stack.log_trade`, `stack.summary`.

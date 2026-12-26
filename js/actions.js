@@ -1,4 +1,4 @@
-// Stack actions — the one way anything (the "Tell Stack" box, Jarvis, a link) changes money in Stack.
+// Stack actions — the one way anything (the "Tell Stack" box, another Hideaway app) changes money in Stack.
 // Verbs (type is "stack.<verb>", payload is plain JSON):
 //   stack.add_cash    {amount, note}                       money in to cash on hand
 //   stack.add_money   {amount, account, note}              money in to any account ("venmo", "cash app"...)
@@ -7,7 +7,7 @@
 //   stack.move        {amount, from, to, note}             cash -> Chase deposit, Venmo -> Chase cash-out...
 //   stack.log_trade   {symbol, side, quantity, price, date, bucket: swing|long, fees}   record only, never trades
 //   stack.summary     {}                                   -> {net_worth, accounts:[...]}
-// Every verb returns a short result Jarvis can read out loud.
+// Every verb returns a short result sentence (say).
 import { S, addTx, setBalance, addTrade, addAccount, acct } from './store.js';
 import { accountValue, netWorth, fmt } from './model.js';
 
@@ -36,7 +36,7 @@ export function apply(type, p = {}, said = null, source = 'app') {
   const verb = String(type).replace(/^stack\./, '');
   const at = p.date ? new Date(p.date + (String(p.date).length === 10 ? 'T12:00:00' : '')).toISOString() : new Date().toISOString();
   const note = (p.note || '').toString().trim().slice(0, 80) || null;
-  const src = source === 'jarvis' ? 'jarvis' : 'manual';
+  const src = 'manual';
   const after = (a) => ({ account: a.name, balance: Math.round(accountValue(a, S.d) * 100) / 100, net_worth: Math.round(netWorth(S.d) * 100) / 100 });
 
   switch (verb) {

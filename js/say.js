@@ -1,4 +1,4 @@
-// "Tell Stack" — turns a plain sentence into the same actions Jarvis sends (stack_jarvis).
+// "Tell Stack" — turns a plain sentence into a Stack action (kit/stack-actions.js).
 // Examples:
 //   "I just got $100 cash"            -> add_money 100 cash
 //   "spent 12.50 on lunch with cash app" -> spend 12.50 cashapp
