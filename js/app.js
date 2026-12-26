@@ -5,15 +5,15 @@ import { act, drainInbox, inbox } from '../kit/hideaway.js';
 import { apply as kitApply } from '../kit/stack-actions.js';
 import { google } from '../kit/google.js';
 import { APPS, HIDEAWAY } from '../kit/config.js';
-import * as M from './model.js';
-import * as St from './store.js';
-import { S, PROVIDERS } from './store.js';
-import { lineChart, spark, donut } from './charts.js';
-import { parseSay, describe } from './say.js';
-import { fromSay } from './actions.js';
-import { memStore } from './store.js';
-import { parseCSV, detect, read, LABEL, PROVIDER } from './importers.js';
-import { demoData } from './demo.js';
+import * as M from './model.js?v=12';
+import * as St from './store.js?v=12';
+import { S, PROVIDERS } from './store.js?v=12';
+import { lineChart, spark, donut } from './charts.js?v=12';
+import { parseSay, describe } from './say.js?v=12';
+import { fromSay } from './actions.js?v=12';
+import { memStore } from './store.js?v=12';
+import { parseCSV, detect, read, LABEL, PROVIDER } from './importers.js?v=12';
+import { demoData } from './demo.js?v=12';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const $ = (s, r = document) => r.querySelector(s);
@@ -130,9 +130,21 @@ function render() {
   $$('[data-go]').forEach((b) => b.classList.toggle('on', b.dataset.go === view));
   document.body.classList.toggle('v-updates', view === 'updates');
   const m = $('#main');
-  m.innerHTML = ({ home: homeHTML, invest: investHTML, activity: activityHTML, accounts: accountsHTML, lists: listsHTML, updates: updatesHTML })[view]();
-  m.firstElementChild?.classList.add('fade-in');
-  ({ home: homeMount, invest: investMount, activity: activityMount, accounts: accountsMount, lists: listsMount, updates: updatesMount })[view]?.();
+  try {
+    m.innerHTML = ({ home: homeHTML, invest: investHTML, activity: activityHTML, accounts: accountsHTML, lists: listsHTML, updates: updatesHTML })[view]();
+    m.firstElementChild?.classList.add('fade-in');
+    ({ home: homeMount, invest: investMount, activity: activityMount, accounts: accountsMount, lists: listsMount, updates: updatesMount })[view]?.();
+  } catch (err) {
+    console.error(err);
+    // usually a half-loaded update (old and new files mixed): fetch everything fresh once, then show a way out
+    if (!sessionStorage.getItem('stack.fixreload')) { sessionStorage.setItem('stack.fixreload', '1'); return freshReload(); }
+    m.innerHTML = `<div class="card sec" style="margin-top:24px"><h3>This screen didn\u2019t load</h3><p class="lede">Your data is safe on this device. Reloading gets the newest version of Stack.</p><button class="btn primary" id="fixreload">Reload Stack</button></div>`;
+    $('#fixreload').onclick = freshReload;
+  }
+}
+async function freshReload() {
+  try { const ks = await caches.keys(); await Promise.all(ks.map((k) => caches.delete(k))); const rs = await navigator.serviceWorker?.getRegistrations(); await Promise.all((rs || []).map((r) => r.update().catch(() => {}))); } catch {}
+  location.reload();
 }
 
 // ---------- HOME ----------
@@ -1071,6 +1083,6 @@ async function start() {
   // fresh prices + your live Alpaca account when opened (quietly)
   if (S.d.keys.liveKey || S.d.keys.finnhubKey) { St.refreshPrices().then(() => (S.d.keys.liveKey ? St.refreshAlpaca() : null)).then(() => render()).catch(() => {}); }
   else if (S.d.holdings.length) St.snapshotLive();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 start();

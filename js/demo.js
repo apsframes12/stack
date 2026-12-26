@@ -1,5 +1,5 @@
 // Sample data for ?demo (made-up numbers, nothing real, never saved).
-import { PROVIDERS } from './store.js';
+import { PROVIDERS } from './store.js?v=12';
 const DAY = 864e5;
 export function demoData() {
   const now = Date.now();
