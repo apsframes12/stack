@@ -229,12 +229,33 @@ function evRow(e) {
 function bindEvRows(root = document) { $$('[data-ev]', root).forEach((b) => b.onclick = () => eventSheet(...b.dataset.ev.split(':'))); }
 
 // ---------- INVEST ----------
-let investTab = 'long';
+let investTab = 'long', invSel = null, liveTimer = null, liveErr = '', lastLiveTry = 0;
+const invAccounts = () => S.d.accounts.filter((a) => !a.archived && (a.kind === 'brokerage' || a.kind === 'paper')).sort((a, b) => a.sort - b.sort);
+function invPick() {
+  const inv = invAccounts();
+  let a = inv.find((x) => x.id === invSel);
+  if (!a) a = inv.find((x) => x.kind === 'paper' && S.d.bell) || inv[0];
+  invSel = a?.id || null; return a;
+}
+function livePill(a) {
+  const src = St.liveFor(a);
+  if (!src) return '';
+  const at = a.kind === 'paper' ? S.d.bell?.at : null;
+  if (!src.ready() && !DEMO) return `<span class="live off">Not connected</span>`;
+  if (liveErr) return `<span class="live warn">${esc(liveErr.split('.')[0])}</span>`;
+  return `<span class="live"><i></i>Live${at ? ' · ' + ago(at) : ''}</span>`;
+}
 function investHTML() {
-  const d = S.d; const fid = d.accounts.filter((a) => a.kind === 'brokerage' && !a.archived);
-  const f = fid[0];
-  const bell = d.accounts.find((a) => a.kind === 'paper' && !a.archived);
-  if (!f) return `<div>${topbar('Invest')}<div class="card"><div class="empty"><div class="ill">${ic.invest}</div>No brokerage account yet.<div class="btns"><button class="btn primary" id="addfid">Add Fidelity</button></div></div></div></div>`;
+  const inv = invAccounts();
+  const a = invPick();
+  if (!a) return `<div>${topbar('Invest')}<div class="card"><div class="empty"><div class="ill">${ic.invest}</div>No investing account yet.<div class="btns"><button class="btn primary" id="addfid">Add Fidelity</button></div></div></div></div>`;
+  const chips = inv.length > 1 ? `<div class="inv-chips">${inv.map((x) => `<button class="chip ${x.id === a.id ? 'on' : ''}" data-inv="${x.id}">${markHTML(x, true)}${esc(x.name)}${x.kind === 'paper' ? '<span class="tag paper">Paper</span>' : ''}</button>`).join('')}</div>` : '';
+  return `<div>${topbar('Invest', `<button class="icon-btn" id="refresh" aria-label="Refresh">${ic.refresh}</button>`)}${chips}${a.kind === 'paper' ? paperHTML(a) : brokerHTML(a)}</div>`;
+}
+function rangesHTML() { return `<div class="ranges">${Object.keys(M.RANGES).map((k) => `<button data-range="${k}" class="${k === range ? 'on' : ''}">${k}</button>`).join('')}</div>`; }
+const chev = () => ic.chev.replace('<svg', '<svg class="chev"');
+function brokerHTML(f) {
+  const d = S.d;
   const hs = M.holdingsFor(d, f.id); const val = M.accountValue(f, d);
   const gain = hs.reduce((s, h) => s + (h.gain ?? 0), 0), cost = hs.reduce((s, h) => s + (h.cost ?? 0), 0);
   const day = hs.reduce((s, h) => s + (h.dayAbs ?? 0), 0);
@@ -242,21 +263,20 @@ function investHTML() {
   const long = hs.filter((h) => h.bucket !== 'swing'); const swingH = hs.filter((h) => h.bucket === 'swing');
   const book = M.swingBook(d, f.id);
   const pricedAt = Object.values(d.prices).map((p) => p.as_of).filter(Boolean).sort().pop();
-  return `<div>
-  ${topbar('Invest', `<button class="icon-btn" id="refresh" aria-label="Refresh prices">${ic.refresh}</button>`)}
-  <div class="home-top">
+  const src = St.liveFor(f);
+  return `<div class="home-top">
     <section class="hero">
-      <div class="kicker">${markHTML(f, true)} ${esc(f.name)}</div>
+      <div class="kicker">${markHTML(f, true)} ${esc(f.name)} ${livePill(f)}</div>
       <div class="big">${bigMoney(val)}</div>
       <div class="delta-row">${day ? delta(day, prevVal ? day / prevVal : 0, 'today') : ''}${cost ? `<span class="delta ${gain >= 0 ? 'up' : 'down'}"><span class="amt">${fmt(gain, { sign: true })}</span> · ${pct(cost ? gain / cost : 0)}</span><span class="when">total gain</span>` : ''}</div>
-      <div class="chartwrap" id="fchart"></div>
-      <div class="ranges">${Object.keys(M.RANGES).map((k) => `<button data-range="${k}" class="${k === range ? 'on' : ''}">${k}</button>`).join('')}</div>
-      <div class="note">${pricedAt ? `Prices ${ago(pricedAt)} · ` : ''}<button class="linkish" id="pricehelp" style="margin:0">${d.keys.finnhubKey || d.keys.alpacaKey ? 'Live prices on' : 'Turn on live prices'}</button></div>
+      <div class="chartwrap" id="ichart"></div>
+      ${rangesHTML()}
+      <div class="note">${src ? '' : 'Live link not set up yet, so imports keep this current. '}${pricedAt ? `Prices ${ago(pricedAt)} · ` : ''}<button class="linkish" id="pricehelp" style="margin:0">${d.keys.finnhubKey || d.keys.alpacaKey ? 'Live prices on' : 'Turn on live prices'}</button></div>
     </section>
     <section class="opt-list">
-      <button class="opt" id="impfid"><span class="ic">${ic.file}</span><span><b>Import from Fidelity</b><small>Positions or activity file</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
-      <button class="opt" id="logtr"><span class="ic">${ic.trade}</span><span><b>Log a trade</b><small>Records it here. Nothing is bought or sold.</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
-      <button class="opt" id="addh"><span class="ic">${ic.plus}</span><span><b>Add a holding</b><small>An ETF, index fund or stock you own</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <button class="opt" id="impfid"><span class="ic">${ic.file}</span><span><b>Import from ${esc(f.name)}</b><small>Positions or activity file</small></span>${chev()}</button>
+      <button class="opt" id="logtr"><span class="ic">${ic.trade}</span><span><b>Log a trade</b><small>Records it here. Nothing is bought or sold.</small></span>${chev()}</button>
+      <button class="opt" id="addh"><span class="ic">${ic.plus}</span><span><b>Add a holding</b><small>An ETF, index fund or stock you own</small></span>${chev()}</button>
     </section>
   </div>
   <div class="grid two">
@@ -264,8 +284,37 @@ function investHTML() {
       <div class="sec-h"><div class="seg" id="itab"><button data-it="long" class="${investTab === 'long' ? 'on' : ''}">ETFs and funds</button><button data-it="swing" class="${investTab === 'swing' ? 'on' : ''}">Swing trades</button></div></div>
       ${investTab === 'long' ? longHTML(long, val) : swingHTML(book, swingH)}
     </section>
-    ${bell ? bellHTML(bell) : ''}
-  </div></div>`;
+  </div>`;
+}
+function paperHTML(a) {
+  const b = S.d.bell; const src = St.liveFor(a);
+  const head = `<div class="kicker">${markHTML(a, true)} ${esc(a.name)} <span class="tag paper">Paper money</span> ${livePill(a)}</div>`;
+  if (!b) return `<section class="hero">${head}<div class="card setup" style="margin-top:14px"><h3>Watch <i>Bell</i> here, live.</h3>
+      <p>Paste Bell's Alpaca paper key once and this updates by itself while you're on Invest. Stack only reads it. It never places or changes a trade, and Bell stays out of your net worth.</p>
+      <div class="btns"><button class="btn primary" id="bellkey">${ic.key}Connect Bell</button><button class="btn" id="bellman">Type its balance</button></div></div></section>`;
+  const day = b.equity - (b.last_equity || b.equity);
+  const start = b.start?.equity; const tot = start ? b.equity - start : null;
+  const posVal = (b.positions || []).reduce((s, p) => s + Math.abs(p.value), 0);
+  return `<div class="home-top">
+    <section class="hero">${head}
+      <div class="big">${bigMoney(b.equity)}</div>
+      <div class="delta-row">${delta(day, b.last_equity ? day / b.last_equity : 0, 'today')}${tot != null ? `<span class="delta ${tot >= 0 ? 'up' : 'down'}"><span class="amt">${fmt(tot, { sign: true })}</span> · ${pct(start ? tot / start : 0)}</span><span class="when">since ${fdate(b.start.at)}</span>` : ''}</div>
+      <div class="chartwrap" id="ichart"></div>
+      ${rangesHTML()}
+      <div class="note">Read only: Stack never places or changes Bell's orders. Fake money, so it ${a.counts ? 'is counted in your net worth (you turned that on)' : "isn't counted in your net worth"}.</div>
+    </section>
+    <section class="stats" style="align-self:end">
+      <div class="stat"><div class="kicker">Cash</div><b class="amt">${fmt(b.cash, { cents: false })}</b><small>not in trades</small></div>
+      <div class="stat"><div class="kicker">In trades</div><b class="amt">${fmt(posVal, { cents: false })}</b><small>${(b.positions || []).length} open</small></div>
+      <div class="stat"><div class="kicker">Trades</div><b>${(b.fills || []).length}</b><small>recent fills</small></div>
+    </section>
+  </div>
+  <div class="grid two">
+    <section class="card sec"><div class="sec-h"><span class="kicker">Open positions</span></div>
+      <div class="rows">${(b.positions || []).map((p) => `<div class="row"><span class="sym">${esc(p.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${esc(p.symbol)}</span><span class="sub">${p.qty} at ${fmt(p.avg || p.price)} · now ${fmt(p.price)}</span></span><span class="rt"><div class="val">${amt(p.value)}</div><div class="chg ${chgCls(p.pl)}"><span class="amt">${fmt(p.pl, { sign: true })}</span> ${pct(p.plpc)}</div></span></div>`).join('') || '<div class="empty" style="padding:14px">No open positions right now.</div>'}</div></section>
+    <section class="card sec"><div class="sec-h"><span class="kicker">Recent trades</span></div>
+      <div class="rows">${(b.fills || []).slice(0, 15).map((f) => `<div class="row"><span class="sym">${esc(f.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${f.side === 'buy' ? 'Bought' : 'Sold'} ${esc(f.symbol)}</span><span class="sub">${f.qty} at ${fmt(f.price)} · ${new Date(f.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span><span class="rt"><div class="val">${amt(f.qty * f.price)}</div></div></span></div>`).join('') || '<div class="empty" style="padding:14px">No trades yet. They show up here as soon as Bell makes one.</div>'}</div></section>
+  </div>`;
 }
 function holdRow(h, total) {
   const share = total && h.value ? h.value / total : 0;
@@ -290,35 +339,42 @@ function swingHTML(book, swingH) {
     <div class="sec-h" style="margin-top:18px"><span class="kicker">Closed</span></div>
     <div class="rows">${book.closed.length ? book.closed.slice(0, 30).map((c) => `<div class="row"><span class="sym">${esc(c.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${esc(c.symbol)}</span><span class="sub">${+c.qty.toFixed(4)} sh · ${fmt(c.buy)} → ${fmt(c.sell)} · ${c.days}d · ${fdate(c.closed)}</span></span><span class="rt"><div class="val ${chgCls(c.pl)}">${amt(c.pl, { sign: true })}</div><div class="chg ${chgCls(c.pl)}">${pct(c.plPct)}</div></span></div>`).join('') : '<div class="empty" style="padding:14px">Closed trades show here once you log or import sells.</div>'}</div>`;
 }
-function bellHTML(a) {
-  const b = S.d.bell;
-  const head = `<div class="sec-h"><span class="kicker" style="display:flex;align-items:center;gap:10px">${markHTML(a, true)} Bell</span><span class="tag paper">Paper money</span></div>`;
-  if (!b) return `<section class="card sec">${head}<div class="empty"><div class="ill">${ic.bell}</div>Bell trades fake money on Alpaca, so it isn't part of your net worth. Connect it to watch how it's doing.<div class="btns"><button class="btn" id="bellkey">${ic.key}Connect Bell</button><button class="btn ghost" id="bellman">Type its balance</button></div></div></section>`;
-  const day = b.equity - (b.last_equity || b.equity);
-  return `<section class="card sec">${head}
-    <div class="big" style="font-size:34px;margin:4px 0 6px">${bigMoney(b.equity)}</div>
-    <div class="delta-row">${delta(day, b.last_equity ? day / b.last_equity : 0, 'today')}</div>
-    <div class="chartwrap" id="bchart" style="margin:10px 0 0"></div>
-    <div class="rows" style="margin-top:6px">${(b.positions || []).map((p) => `<div class="row"><span class="sym">${esc(p.symbol)}</span><span class="mid"><span class="nm">${esc(p.symbol)}</span><span class="sub">${p.qty} sh at ${fmt(p.price)}</span></span><span class="rt"><div class="val">${amt(p.value)}</div><div class="chg ${chgCls(p.pl)}">${pct(p.plpc)}</div></span></div>`).join('') || '<div class="empty" style="padding:12px">No open positions.</div>'}</div>
-    <div class="note">Updated ${ago(b.at)}. Fake money, so it isn't counted in your net worth${a.counts ? ' (you turned counting on)' : ''}.</div></section>`;
+async function refreshLive(quiet = true) {
+  if (DEMO) return;
+  lastLiveTry = Date.now();
+  const a = invPick(); const src = St.liveFor(a);
+  if (!src || !src.ready()) return;
+  const r = await src.refresh();
+  liveErr = r.error || '';
+  if (view === 'invest') render();
+  if (!quiet && r.error) toast(r.error);
 }
 function investMount() {
-  const d = S.d; const f = d.accounts.find((a) => a.kind === 'brokerage' && !a.archived);
+  const d = S.d;
   $('#addfid')?.addEventListener('click', () => { St.addAccount({ provider: 'fidelity', name: 'Fidelity' }); });
-  if (!f) return;
-  const pts = M.series(d, range, f); const c = M.change(pts);
-  lineChart($('#fchart'), pts, { color: c.abs < -0.004 ? '#ff6b6b' : '#3ddc97', height: 150 });
-  if ($('#bchart') && d.bell?.history?.length > 1) lineChart($('#bchart'), d.bell.history.concat([[Date.now(), d.bell.equity]]), { color: '#b9a3ff', height: 110 });
+  $$('[data-inv]').forEach((b) => b.onclick = () => { invSel = b.dataset.inv; liveErr = ''; render(); refreshLive(); });
+  const a = invPick(); if (!a) return;
+  const pts = M.series(d, range, a); const c = M.change(pts);
+  if ($('#ichart')) lineChart($('#ichart'), pts, { color: a.kind === 'paper' ? '#b9a3ff' : c.abs < -0.004 ? '#ff6b6b' : '#3ddc97', height: 150 });
   $$('[data-range]').forEach((b) => b.onclick = () => { range = b.dataset.range; if (!DEMO) St.saveSettings({ range }); else S.d.settings.range = range; render(); });
   $$('[data-it]').forEach((b) => b.onclick = () => { investTab = b.dataset.it; render(); });
-  $$('[data-hold]').forEach((b) => b.onclick = () => holdingSheet(f, d.holdings.find((h) => h.id === b.dataset.hold)));
-  $('#impfid').onclick = () => importSheet(f);
-  $('#logtr').onclick = () => tradeSheet(f);
-  $('#addh').onclick = () => holdingSheet(f);
-  $('#refresh').onclick = async () => { if (DEMO) return toast('Sample mode'); if (!d.keys.finnhubKey && !d.keys.alpacaKey) return keysSheet(); toast('Getting prices…'); const r = await St.refreshPrices(); const b = d.keys.alpacaKey ? await St.refreshBell() : null; toast(r.got ? `Updated ${r.got} of ${r.of} prices` : (b?.error || 'Prices didn\u2019t update. Check your keys.')); render(); };
-  $('#pricehelp').onclick = keysSheet;
+  $$('[data-hold]').forEach((b) => b.onclick = () => holdingSheet(a, d.holdings.find((h) => h.id === b.dataset.hold)));
+  $('#impfid')?.addEventListener('click', () => importSheet(a));
+  $('#logtr')?.addEventListener('click', () => tradeSheet(a));
+  $('#addh')?.addEventListener('click', () => holdingSheet(a));
+  $('#pricehelp')?.addEventListener('click', keysSheet);
   $('#bellkey')?.addEventListener('click', keysSheet);
-  $('#bellman')?.addEventListener('click', () => balanceSheet(d.accounts.find((a) => a.kind === 'paper')));
+  $('#bellman')?.addEventListener('click', () => balanceSheet(a));
+  $('#refresh').onclick = async () => {
+    if (DEMO) return toast('Sample mode');
+    if (a.kind === 'paper') { if (!St.liveFor(a)?.ready()) return keysSheet(); toast('Checking Bell…'); return refreshLive(false); }
+    if (!d.keys.finnhubKey && !d.keys.alpacaKey) return keysSheet();
+    toast('Getting prices…'); const r = await St.refreshPrices(); toast(r.got ? `Updated ${r.got} of ${r.of} prices` : 'Prices didn\u2019t update. Check your keys.'); render();
+  };
+  if (a.kind === 'paper' && Date.now() - lastLiveTry > 30e3) { lastLiveTry = Date.now(); refreshLive(); }
+  // live: refresh every 30 seconds while Invest is open and on screen
+  clearInterval(liveTimer);
+  liveTimer = setInterval(() => { if (view !== 'invest') return clearInterval(liveTimer); if (document.visibilityState === 'visible' && !document.querySelector('.sheet.show')) refreshLive(); }, 30e3);
 }
 
 // ---------- ACTIVITY ----------

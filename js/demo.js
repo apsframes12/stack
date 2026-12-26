@@ -39,8 +39,9 @@ export function demoData() {
   const T = (d, symbol, side, quantity, price) => ({ id: id(), account_id: 'f', at: iso(d, 10), symbol, side, quantity, price, fees: 0, bucket: 'swing', source: 'csv' });
   const trades = [T(64, 'AMD', 'buy', 5, 118.2), T(41, 'AMD', 'sell', 5, 131.6), T(58, 'TSLA', 'buy', 2, 251), T(50, 'TSLA', 'sell', 2, 238.4),
     T(36, 'NVDA', 'buy', 6, 120.5), T(18, 'NVDA', 'sell', 2, 138.5), T(27, 'PLTR', 'buy', 6, 67), T(44, 'SOFI', 'buy', 30, 9.1), T(29, 'SOFI', 'sell', 30, 10.7)];
-  const bell = { at: new Date().toISOString(), equity: 100842.17, last_equity: 100611.4, cash: 81203.5,
-    positions: [{ symbol: 'SPY', qty: 20, price: 598.2, value: 11964, cost: 11880, pl: 84, plpc: 0.007, today: 0.004 }, { symbol: 'MSFT', qty: 18, price: 426.4, value: 7675.2, cost: 7740, pl: -64.8, plpc: -0.008, today: -0.002 }],
+  const bell = { at: new Date(now - 12e3).toISOString(), equity: 100842.17, last_equity: 100611.4, cash: 81203.5, start: { at: now - 60 * DAY, equity: 100000 },
+    positions: [{ symbol: 'SPY', qty: 20, price: 598.2, avg: 594, value: 11964, cost: 11880, pl: 84, plpc: 0.007, today: 0.004 }, { symbol: 'MSFT', qty: 18, price: 426.4, avg: 430, value: 7675.2, cost: 7740, pl: -64.8, plpc: -0.008, today: -0.002 }],
+    fills: [{ id: 'f1', symbol: 'MSFT', side: 'buy', qty: 18, price: 430, at: iso(1, 11) }, { id: 'f2', symbol: 'SPY', side: 'buy', qty: 20, price: 594, at: iso(2, 10) }, { id: 'f3', symbol: 'QQQ', side: 'sell', qty: 12, price: 521.4, at: iso(3, 14) }, { id: 'f4', symbol: 'QQQ', side: 'buy', qty: 12, price: 515.2, at: iso(4, 10) }],
     history: Array.from({ length: 60 }, (_, i) => [now - (60 - i) * DAY, 100000 + i * 14 + Math.sin(i / 4) * 160]) };
   const wishlist = [
     { id: id(), name: 'AirPods Max', price: 549, priority: 'high', target_date: null, status: 'wanted', url: null },

@@ -159,18 +159,33 @@ function openSwingSymbols() {
   return Object.keys(n).filter((s) => n[s] > 1e-9);
 }
 
-// ---- Bell (Alpaca PAPER account, read-only GETs) -----------------------------
+// ---- Live investing accounts ----------------------------------------------
+// Each live source is read-only and keyed by provider. Invest shows whichever are ready and refreshes them
+// every 30 seconds while it's open. Fidelity has a slot: when a live Fidelity link is set up, add it here
+// (same shape: ready(), refresh() -> {connected, error}); until then Fidelity stays current through imports.
+export const LIVE = {
+  bell: { name: 'Alpaca paper account', ready: () => !!(S.d.keys.alpacaKey && S.d.keys.alpacaSecret), refresh: () => refreshBell() },
+  fidelity: null,
+};
+export const liveFor = (a) => (a && LIVE[a.provider]) || null;
+
+// Bell = Alpaca PAPER account. GET requests only: Stack never places, changes or cancels orders.
 export async function refreshBell() {
   const st = S.d.keys;
   if (!st.alpacaKey || !st.alpacaSecret) return { connected: false };
   const h = { 'APCA-API-KEY-ID': st.alpacaKey, 'APCA-API-SECRET-KEY': st.alpacaSecret };
   const get = async (p) => { const r = await fetch('https://paper-api.alpaca.markets' + p, { headers: h }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
   try {
-    const [a, pos, hist] = await Promise.all([get('/v2/account'), get('/v2/positions'), get('/v2/account/portfolio/history?period=3M&timeframe=1D').catch(() => null)]);
+    const [a, pos, hist, fills] = await Promise.all([get('/v2/account'), get('/v2/positions'),
+      get('/v2/account/portfolio/history?period=1A&timeframe=1D').catch(() => null),
+      get('/v2/account/activities/FILL?direction=desc&page_size=30').catch(() => [])]);
+    const history = hist ? hist.timestamp.map((t, i) => [t * 1000, hist.equity[i]]).filter((x) => x[1] != null && x[1] > 0) : [];
     S.d.bell = {
-      at: nowISO(), equity: +a.equity, last_equity: +a.last_equity, cash: +a.cash,
-      positions: pos.map((p) => ({ symbol: p.symbol, qty: +p.qty, price: +p.current_price, value: +p.market_value, cost: +p.cost_basis, pl: +p.unrealized_pl, plpc: +p.unrealized_plpc, today: +p.change_today })),
-      history: hist ? hist.timestamp.map((t, i) => [t * 1000, hist.equity[i]]).filter((x) => x[1] != null && x[1] > 0) : [],
+      at: nowISO(), equity: +a.equity, last_equity: +a.last_equity, cash: +a.cash, buying_power: +a.buying_power,
+      start: history.length ? { at: history[0][0], equity: history[0][1] } : null,
+      positions: pos.map((p) => ({ symbol: p.symbol, qty: +p.qty, side: p.side, price: +p.current_price, avg: +p.avg_entry_price, value: +p.market_value, cost: +p.cost_basis, pl: +p.unrealized_pl, plpc: +p.unrealized_plpc, today: +p.change_today })),
+      fills: (fills || []).map((f) => ({ id: f.id, symbol: f.symbol, side: f.side, qty: +f.qty, price: +f.price, at: f.transaction_time })),
+      history,
     };
     touch('stack.misc', { id: 'bell', value: S.d.bell });
     snapshotLive();
