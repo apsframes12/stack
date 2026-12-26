@@ -1,7 +1,7 @@
 // Stack — the money math. Pure functions over plain data, no network.
 // Ledger rule for cash-type accounts: balance = last checkpoint + every transaction after it.
 // Brokerage: value of holdings at the latest price (falls back to the latest checkpoint).
-// Paper (Bell): live equity when we have it, else the latest checkpoint. Never counted unless you say so.
+// Live brokerage (real Alpaca): equity from the live link, history from its portfolio history.
 
 export const DAY = 864e5;
 const t = (x) => (x instanceof Date ? x.getTime() : new Date(x).getTime());
@@ -27,6 +27,13 @@ export function lastCheckpoint(balances, accountId, at = Infinity) {
 // value of one account at time `at` (ms). live = include live holdings/bell values for "now".
 export function accountValue(acct, d, at = Date.now(), live = true) {
   const now = at >= Date.now() - 60e3;
+  if (acct.kind === 'brokerage' && d.live?.[acct.provider]) {
+    const lv = d.live[acct.provider];
+    if (live && now && lv.equity != null) return +lv.equity;
+    let v = null; for (const [ts, e] of lv.history || []) if (ts <= at) v = e;
+    if (v != null) return +v;
+    const cp = lastCheckpoint(d.balances, acct.id, at); return cp ? +cp.balance : 0;
+  }
   if (acct.kind === 'brokerage') {
     const hs = d.holdings.filter((h) => h.account_id === acct.id && +h.quantity !== 0);
     if (live && now && hs.length) return hs.reduce((s, h) => s + holdingValue(h, d.prices), 0);
@@ -60,7 +67,7 @@ export function firstMoment(d, acct) {
   const id = acct?.id;
   for (const b of d.balances) if (!id || b.account_id === id) xs.push(t(b.at));
   for (const x of d.transactions) if (!id || x.account_id === id) xs.push(t(x.at));
-  if ((!id || acct.kind === 'paper') && d.bell?.history?.length) xs.push(d.bell.history[0][0]);
+  for (const [k, lv] of Object.entries(d.live || {})) if (lv?.history?.length && (!id || acct.provider === k)) xs.push(lv.history[0][0]);
   return xs.length ? Math.min(...xs) : Date.now();
 }
 
@@ -69,12 +76,14 @@ export const RANGES = { '1W': 7, '1M': 30, '3M': 91, 'YTD': 'ytd', '1Y': 365, 'A
 // When tracking really began: the first balance you entered (money before that point isn't known).
 export function trackStart(d, acct) {
   if (!acct) {   // net worth: from when every counted account had a known value
-    const xs = counted(d).filter((a) => d.balances.some((b) => b.account_id === a.id) || d.transactions.some((x) => x.account_id === a.id) || (a.kind === 'paper' && d.bell)).map((a) => trackStart(d, a));
+    const xs = counted(d).filter((a) => d.balances.some((b) => b.account_id === a.id) || d.transactions.some((x) => x.account_id === a.id) || (a.kind === 'brokerage' && d.live?.[a.provider])).map((a) => trackStart(d, a));
     return xs.length ? Math.max(...xs) : Date.now();
   }
   const id = acct?.id;
   const cps = d.balances.filter((b) => (!id || b.account_id === id)).map((b) => t(b.at));
-  if (cps.length) return Math.min(...cps, ...(acct?.kind === 'paper' && d.bell?.history?.length ? [d.bell.history[0][0]] : []));
+  const lvh = d.live?.[acct?.provider]?.history;
+  if (cps.length) return Math.min(...cps, ...(lvh?.length ? [lvh[0][0]] : []));
+  if (lvh?.length) return lvh[0][0];
   return firstMoment(d, acct);
 }
 export function rangeStart(key, d, acct) {
@@ -174,6 +183,10 @@ export function allocation(d) {
   const byAcct = counted(d).map((a) => ({ key: a.id, label: a.name, color: a.color, value: Math.max(0, accountValue(a, d)) }));
   const kinds = { cash: 0, etf: 0, stocks: 0 };
   for (const a of counted(d)) {
+    if (a.kind === 'brokerage' && d.live?.[a.provider]) {
+      const lv = d.live[a.provider]; const pv = (lv.positions || []).reduce((s, p) => s + Math.max(0, p.value), 0);
+      kinds.stocks += pv; kinds.cash += Math.max(0, (lv.equity ?? 0) - pv); continue;
+    }
     if (a.kind === 'brokerage') {
       const hs = holdingsFor(d, a.id);
       if (!hs.length) { kinds.etf += Math.max(0, accountValue(a, d)); continue; }

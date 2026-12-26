@@ -5,7 +5,7 @@ export function demoData() {
   const now = Date.now();
   const iso = (dAgo, h = 12) => new Date(now - dAgo * DAY + (h - 12) * 36e5).toISOString();
   const A = (id, provider, sort, extra = {}) => ({ id, provider, kind: PROVIDERS[provider].kind, name: PROVIDERS[provider].name, color: PROVIDERS[provider].color, counts: provider !== 'bell', sort, archived: false, ...extra });
-  const accounts = [A('f', 'fidelity', 10), A('c', 'chase', 20), A('v', 'venmo', 30), A('ca', 'cashapp', 40), A('h', 'cash', 50), A('b', 'bell', 60)];
+  const accounts = [A('f', 'fidelity', 10), A('c', 'chase', 20), A('v', 'venmo', 30), A('ca', 'cashapp', 40), A('h', 'cash', 50), A('al', 'alpaca', 15)];
   const balances = [], transactions = [];
   let n = 0; const id = () => 'd' + n++;
   // Chase: checkpoint 120 days ago then activity
@@ -39,10 +39,10 @@ export function demoData() {
   const T = (d, symbol, side, quantity, price) => ({ id: id(), account_id: 'f', at: iso(d, 10), symbol, side, quantity, price, fees: 0, bucket: 'swing', source: 'csv' });
   const trades = [T(64, 'AMD', 'buy', 5, 118.2), T(41, 'AMD', 'sell', 5, 131.6), T(58, 'TSLA', 'buy', 2, 251), T(50, 'TSLA', 'sell', 2, 238.4),
     T(36, 'NVDA', 'buy', 6, 120.5), T(18, 'NVDA', 'sell', 2, 138.5), T(27, 'PLTR', 'buy', 6, 67), T(44, 'SOFI', 'buy', 30, 9.1), T(29, 'SOFI', 'sell', 30, 10.7)];
-  const bell = { at: new Date(now - 12e3).toISOString(), equity: 100842.17, last_equity: 100611.4, cash: 81203.5, start: { at: now - 60 * DAY, equity: 100000 },
-    positions: [{ symbol: 'SPY', qty: 20, price: 598.2, avg: 594, value: 11964, cost: 11880, pl: 84, plpc: 0.007, today: 0.004 }, { symbol: 'MSFT', qty: 18, price: 426.4, avg: 430, value: 7675.2, cost: 7740, pl: -64.8, plpc: -0.008, today: -0.002 }],
-    fills: [{ id: 'f1', symbol: 'MSFT', side: 'buy', qty: 18, price: 430, at: iso(1, 11) }, { id: 'f2', symbol: 'SPY', side: 'buy', qty: 20, price: 594, at: iso(2, 10) }, { id: 'f3', symbol: 'QQQ', side: 'sell', qty: 12, price: 521.4, at: iso(3, 14) }, { id: 'f4', symbol: 'QQQ', side: 'buy', qty: 12, price: 515.2, at: iso(4, 10) }],
-    history: Array.from({ length: 60 }, (_, i) => [now - (60 - i) * DAY, 100000 + i * 14 + Math.sin(i / 4) * 160]) };
+  const alpaca = { at: new Date(now - 12e3).toISOString(), equity: 251.37, last_equity: 248.9, cash: 38.12, start: { at: now - 60 * DAY, equity: 200 },
+    positions: [{ symbol: 'SPY', qty: 0.21, price: 598.2, avg: 588.4, value: 125.62, cost: 123.56, pl: 2.06, plpc: 0.0167, today: 0.004 }, { symbol: 'NVDA', qty: 0.64, price: 136.9, avg: 129.1, value: 87.63, cost: 82.62, pl: 5.01, plpc: 0.0606, today: -0.016 }],
+    fills: [{ id: 'f1', symbol: 'NVDA', side: 'buy', qty: 0.64, price: 129.1, at: iso(9, 11) }, { id: 'f2', symbol: 'SPY', side: 'buy', qty: 0.21, price: 588.4, at: iso(20, 10) }, { id: 'f3', symbol: 'AMD', side: 'sell', qty: 0.3, price: 131.6, at: iso(27, 14) }, { id: 'f4', symbol: 'AMD', side: 'buy', qty: 0.3, price: 118.2, at: iso(41, 10) }],
+    history: Array.from({ length: 60 }, (_, i) => [now - (60 - i) * DAY, 200 + i * 0.75 + Math.sin(i / 4) * 4 + (i > 30 ? 5 : 0)]) };
   const wishlist = [
     { id: id(), name: 'AirPods Max', price: 549, priority: 'high', target_date: null, status: 'wanted', url: null },
     { id: id(), name: 'Fujifilm XF 35mm f/1.4 lens', price: 599, priority: 'medium', target_date: '2027-03-01', status: 'wanted', url: null },
@@ -60,5 +60,5 @@ export function demoData() {
     { id: id(), text: 'sold my jordans for 85', reply: 'Sold Jordan 1 Mids for $85.00. Added it to Cash on hand, now $335.00.', ok: true, at: iso(4, 15) },
     { id: id(), text: 'add AirPods Max to my wishlist for 549', reply: 'Added AirPods Max ($549.00) to your wishlist.', ok: true, at: iso(2, 20) },
   ];
-  return { accounts, balances, transactions, holdings, trades, prices, bell, wishlist, sell, updates, settings: { range: '3M', hide: false }, keys: {} };
+  return { accounts, balances, transactions, holdings, trades, prices, bell: null, live: { alpaca }, wishlist, sell, updates, settings: { range: '3M', hide: false }, keys: {} };
 }

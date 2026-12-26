@@ -1,4 +1,4 @@
-// Stack — the app. Home (net worth), Invest (Fidelity + swing trades + Bell), Activity, Accounts.
+// Stack — the app. Home (net worth), Invest (Fidelity + your real Alpaca account, live), Lists, Activity, Accounts.
 import { unlock, lockNow, isUnlocked } from '../kit/lock.js';
 import { store, sync } from '../kit/store.js';
 import { act, drainInbox, inbox } from '../kit/hideaway.js';
@@ -81,10 +81,10 @@ const KIND_WORD = { brokerage: 'Brokerage', bank: 'Bank', wallet: 'Wallet', cash
 
 function lastUpdate(a) {
   const xs = [...S.d.balances.filter((b) => b.account_id === a.id).map((b) => b.at), ...S.d.transactions.filter((t) => t.account_id === a.id).map((t) => t.at)];
-  if (a.kind === 'paper' && S.d.bell?.at) xs.push(S.d.bell.at);
+  if (S.d.live?.[a.provider]?.at) xs.push(S.d.live[a.provider].at);
   return xs.sort().pop();
 }
-const hasAny = (a) => !!lastUpdate(a) || S.d.holdings.some((h) => h.account_id === a.id);
+const hasAny = (a) => !!lastUpdate(a) || S.d.holdings.some((h) => h.account_id === a.id) || !!S.d.live?.[a.provider];
 
 // ---------- shell ----------
 let view = 'home', range = '1M';
@@ -189,7 +189,8 @@ function acctRow(a) {
   const ps = M.series(S.d, range, a); const c = M.change(ps);
   const lu = lastUpdate(a);
   const nh = S.d.holdings.filter((h) => h.account_id === a.id && +h.quantity).length;
-  const sub = a.kind === 'paper' ? (S.d.bell ? `Paper money · ${ago(S.d.bell.at)}` : 'Paper money · not connected')
+  const lv = S.d.live?.[a.provider];
+  const sub = St.liveFor(a) ? (lv ? `${KIND_WORD[a.kind]} · live · ${ago(lv.at)}` : `${KIND_WORD[a.kind]} · not connected yet`)
     : !hasAny(a) ? 'Tap to add a balance' : [KIND_WORD[a.kind], nh ? `${nh} holdings` : '', lu ? ago(lu) : ''].filter(Boolean).join(' · ');
   return `<button class="row" data-acct="${a.id}">${markHTML(a)}<span class="mid"><span class="nm">${esc(a.name)}${a.kind === 'paper' && !a.counts ? '<span class="tag paper">Not counted</span>' : ''}</span><span class="sub">${esc(sub)}</span></span>
     ${hasAny(a) && Math.abs(c.abs) > 0.004 ? spark(ps, { color: c.abs >= 0 ? '#3ddc97' : '#ff6b6b' }) : ''}
@@ -230,17 +231,17 @@ function bindEvRows(root = document) { $$('[data-ev]', root).forEach((b) => b.on
 
 // ---------- INVEST ----------
 let investTab = 'long', invSel = null, liveTimer = null, liveErr = '', lastLiveTry = 0;
-const invAccounts = () => S.d.accounts.filter((a) => !a.archived && (a.kind === 'brokerage' || a.kind === 'paper')).sort((a, b) => a.sort - b.sort);
+const invAccounts = () => S.d.accounts.filter((a) => !a.archived && a.kind === 'brokerage').sort((a, b) => a.sort - b.sort);
 function invPick() {
   const inv = invAccounts();
   let a = inv.find((x) => x.id === invSel);
-  if (!a) a = inv.find((x) => x.kind === 'paper' && S.d.bell) || inv[0];
+  if (!a) a = inv.find((x) => S.d.live?.[x.provider]) || inv.find((x) => St.liveFor(x)) || inv[0];
   invSel = a?.id || null; return a;
 }
 function livePill(a) {
   const src = St.liveFor(a);
   if (!src) return '';
-  const at = a.kind === 'paper' ? S.d.bell?.at : null;
+  const at = S.d.live?.[a.provider]?.at;
   if (!src.ready() && !DEMO) return `<span class="live off">Not connected</span>`;
   if (liveErr) return `<span class="live warn">${esc(liveErr.split('.')[0])}</span>`;
   return `<span class="live"><i></i>Live${at ? ' · ' + ago(at) : ''}</span>`;
@@ -249,8 +250,8 @@ function investHTML() {
   const inv = invAccounts();
   const a = invPick();
   if (!a) return `<div>${topbar('Invest')}<div class="card"><div class="empty"><div class="ill">${ic.invest}</div>No investing account yet.<div class="btns"><button class="btn primary" id="addfid">Add Fidelity</button></div></div></div></div>`;
-  const chips = inv.length > 1 ? `<div class="inv-chips">${inv.map((x) => `<button class="chip ${x.id === a.id ? 'on' : ''}" data-inv="${x.id}">${markHTML(x, true)}${esc(x.name)}${x.kind === 'paper' ? '<span class="tag paper">Paper</span>' : ''}</button>`).join('')}</div>` : '';
-  return `<div>${topbar('Invest', `<button class="icon-btn" id="refresh" aria-label="Refresh">${ic.refresh}</button>`)}${chips}${a.kind === 'paper' ? paperHTML(a) : brokerHTML(a)}</div>`;
+  const chips = inv.length > 1 ? `<div class="inv-chips">${inv.map((x) => `<button class="chip ${x.id === a.id ? 'on' : ''}" data-inv="${x.id}">${markHTML(x, true)}${esc(x.name)}${St.liveFor(x) && S.d.live?.[x.provider] ? '<span class="livedot"></span>' : ''}</button>`).join('')}</div>` : '';
+  return `<div>${topbar('Invest', `<button class="icon-btn" id="refresh" aria-label="Refresh">${ic.refresh}</button>`)}${chips}${St.liveFor(a) ? liveHTML(a) : brokerHTML(a)}</div>`;
 }
 function rangesHTML() { return `<div class="ranges">${Object.keys(M.RANGES).map((k) => `<button data-range="${k}" class="${k === range ? 'on' : ''}">${k}</button>`).join('')}</div>`; }
 const chev = () => ic.chev.replace('<svg', '<svg class="chev"');
@@ -271,7 +272,7 @@ function brokerHTML(f) {
       <div class="delta-row">${day ? delta(day, prevVal ? day / prevVal : 0, 'today') : ''}${cost ? `<span class="delta ${gain >= 0 ? 'up' : 'down'}"><span class="amt">${fmt(gain, { sign: true })}</span> · ${pct(cost ? gain / cost : 0)}</span><span class="when">total gain</span>` : ''}</div>
       <div class="chartwrap" id="ichart"></div>
       ${rangesHTML()}
-      <div class="note">${src ? '' : 'Live link not set up yet, so imports keep this current. '}${pricedAt ? `Prices ${ago(pricedAt)} · ` : ''}<button class="linkish" id="pricehelp" style="margin:0">${d.keys.finnhubKey || d.keys.alpacaKey ? 'Live prices on' : 'Turn on live prices'}</button></div>
+      <div class="note">${src ? '' : 'Live link not set up yet, so imports keep this current. '}${pricedAt ? `Prices ${ago(pricedAt)} · ` : ''}<button class="linkish" id="pricehelp" style="margin:0">${d.keys.finnhubKey || d.keys.liveKey ? 'Live prices on' : 'Turn on live prices'}</button></div>
     </section>
     <section class="opt-list">
       <button class="opt" id="impfid"><span class="ic">${ic.file}</span><span><b>Import from ${esc(f.name)}</b><small>Positions or activity file</small></span>${chev()}</button>
@@ -286,12 +287,12 @@ function brokerHTML(f) {
     </section>
   </div>`;
 }
-function paperHTML(a) {
-  const b = S.d.bell; const src = St.liveFor(a);
-  const head = `<div class="kicker">${markHTML(a, true)} ${esc(a.name)} <span class="tag paper">Paper money</span> ${livePill(a)}</div>`;
-  if (!b) return `<section class="hero">${head}<div class="card setup" style="margin-top:14px"><h3>Watch <i>Bell</i> here, live.</h3>
-      <p>Paste Bell's Alpaca paper key once and this updates by itself while you're on Invest. Stack only reads it. It never places or changes a trade, and Bell stays out of your net worth.</p>
-      <div class="btns"><button class="btn primary" id="bellkey">${ic.key}Connect Bell</button><button class="btn" id="bellman">Type its balance</button></div></div></section>`;
+function liveHTML(a) {
+  const b = S.d.live?.[a.provider]; const src = St.liveFor(a);
+  const head = `<div class="kicker">${markHTML(a, true)} ${esc(a.name)} ${livePill(a)}</div>`;
+  if (!b) return `<section class="hero">${head}<div class="card setup" style="margin-top:14px"><h3>Connect your <i>${esc(a.name)}</i> account.</h3>
+      <p>Paste your Alpaca live API key once and this updates by itself while you're on Invest, and counts in your net worth. Stack only reads it. It never places, changes or cancels a trade.</p>
+      <div class="btns"><button class="btn primary" id="bellkey">${ic.key}Connect Alpaca</button><button class="btn" id="bellman">Type its balance</button></div></div></section>`;
   const day = b.equity - (b.last_equity || b.equity);
   const start = b.start?.equity; const tot = start ? b.equity - start : null;
   const posVal = (b.positions || []).reduce((s, p) => s + Math.abs(p.value), 0);
@@ -301,7 +302,7 @@ function paperHTML(a) {
       <div class="delta-row">${delta(day, b.last_equity ? day / b.last_equity : 0, 'today')}${tot != null ? `<span class="delta ${tot >= 0 ? 'up' : 'down'}"><span class="amt">${fmt(tot, { sign: true })}</span> · ${pct(start ? tot / start : 0)}</span><span class="when">since ${fdate(b.start.at)}</span>` : ''}</div>
       <div class="chartwrap" id="ichart"></div>
       ${rangesHTML()}
-      <div class="note">Read only: Stack never places or changes Bell's orders. Fake money, so it ${a.counts ? 'is counted in your net worth (you turned that on)' : "isn't counted in your net worth"}.</div>
+      <div class="note">Read only: Stack never places, changes or cancels orders. ${a.counts ? 'Counted in your net worth.' : 'Not counted in your net worth (you turned that off).'}</div>
     </section>
     <section class="stats" style="align-self:end">
       <div class="stat"><div class="kicker">Cash</div><b class="amt">${fmt(b.cash, { cents: false })}</b><small>not in trades</small></div>
@@ -313,7 +314,7 @@ function paperHTML(a) {
     <section class="card sec"><div class="sec-h"><span class="kicker">Open positions</span></div>
       <div class="rows">${(b.positions || []).map((p) => `<div class="row"><span class="sym">${esc(p.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${esc(p.symbol)}</span><span class="sub">${p.qty} at ${fmt(p.avg || p.price)} · now ${fmt(p.price)}</span></span><span class="rt"><div class="val">${amt(p.value)}</div><div class="chg ${chgCls(p.pl)}"><span class="amt">${fmt(p.pl, { sign: true })}</span> ${pct(p.plpc)}</div></span></div>`).join('') || '<div class="empty" style="padding:14px">No open positions right now.</div>'}</div></section>
     <section class="card sec"><div class="sec-h"><span class="kicker">Recent trades</span></div>
-      <div class="rows">${(b.fills || []).slice(0, 15).map((f) => `<div class="row"><span class="sym">${esc(f.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${f.side === 'buy' ? 'Bought' : 'Sold'} ${esc(f.symbol)}</span><span class="sub">${f.qty} at ${fmt(f.price)} · ${new Date(f.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span><span class="rt"><div class="val">${amt(f.qty * f.price)}</div></div></span></div>`).join('') || '<div class="empty" style="padding:14px">No trades yet. They show up here as soon as Bell makes one.</div>'}</div></section>
+      <div class="rows">${(b.fills || []).slice(0, 15).map((f) => `<div class="row"><span class="sym">${esc(f.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${f.side === 'buy' ? 'Bought' : 'Sold'} ${esc(f.symbol)}</span><span class="sub">${f.qty} at ${fmt(f.price)} · ${new Date(f.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</span></span><span class="rt"><div class="val">${amt(f.qty * f.price)}</div></div></span></div>`).join('') || '<div class="empty" style="padding:14px">No trades yet. They show up here after your next buy or sell.</div>'}</div></section>
   </div>`;
 }
 function holdRow(h, total) {
@@ -355,7 +356,7 @@ function investMount() {
   $$('[data-inv]').forEach((b) => b.onclick = () => { invSel = b.dataset.inv; liveErr = ''; render(); refreshLive(); });
   const a = invPick(); if (!a) return;
   const pts = M.series(d, range, a); const c = M.change(pts);
-  if ($('#ichart')) lineChart($('#ichart'), pts, { color: a.kind === 'paper' ? '#b9a3ff' : c.abs < -0.004 ? '#ff6b6b' : '#3ddc97', height: 150 });
+  if ($('#ichart')) lineChart($('#ichart'), pts, { color: c.abs < -0.004 ? '#ff6b6b' : '#3ddc97', height: 150 });
   $$('[data-range]').forEach((b) => b.onclick = () => { range = b.dataset.range; if (!DEMO) St.saveSettings({ range }); else S.d.settings.range = range; render(); });
   $$('[data-it]').forEach((b) => b.onclick = () => { investTab = b.dataset.it; render(); });
   $$('[data-hold]').forEach((b) => b.onclick = () => holdingSheet(a, d.holdings.find((h) => h.id === b.dataset.hold)));
@@ -367,11 +368,11 @@ function investMount() {
   $('#bellman')?.addEventListener('click', () => balanceSheet(a));
   $('#refresh').onclick = async () => {
     if (DEMO) return toast('Sample mode');
-    if (a.kind === 'paper') { if (!St.liveFor(a)?.ready()) return keysSheet(); toast('Checking Bell…'); return refreshLive(false); }
-    if (!d.keys.finnhubKey && !d.keys.alpacaKey) return keysSheet();
+    if (St.liveFor(a)) { if (!St.liveFor(a).ready()) return keysSheet(); toast('Checking ' + a.name + '…'); return refreshLive(false); }
+    if (!d.keys.finnhubKey && !d.keys.liveKey) return keysSheet();
     toast('Getting prices…'); const r = await St.refreshPrices(); toast(r.got ? `Updated ${r.got} of ${r.of} prices` : 'Prices didn\u2019t update. Check your keys.'); render();
   };
-  if (a.kind === 'paper' && Date.now() - lastLiveTry > 30e3) { lastLiveTry = Date.now(); refreshLive(); }
+  if (St.liveFor(a)?.ready() && Date.now() - lastLiveTry > 30e3) { lastLiveTry = Date.now(); refreshLive(); }
   // live: refresh every 30 seconds while Invest is open and on screen
   clearInterval(liveTimer);
   liveTimer = setInterval(() => { if (view !== 'invest') return clearInterval(liveTimer); if (document.visibilityState === 'visible' && !document.querySelector('.sheet.show')) refreshLive(); }, 30e3);
@@ -407,7 +408,7 @@ function accountsHTML() {
     </section>
     <div class="opt-list">
       <button class="opt" id="o-imp"><span class="ic">${ic.file}</span><span><b>Import a statement</b><small>Fidelity, Chase, Venmo, Cash App or any spreadsheet</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
-      <button class="opt" id="o-keys"><span class="ic">${ic.key}</span><span><b>Bell and live prices</b><small>${d.keys.alpacaKey ? 'Bell connected' : 'Connect Bell'} · ${d.keys.finnhubKey || d.keys.alpacaKey ? 'live prices on' : 'prices from your imports'}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <button class="opt" id="o-keys"><span class="ic">${ic.key}</span><span><b>Alpaca and live prices</b><small>${d.keys.liveKey ? 'Alpaca connected' : 'Connect Alpaca'} · ${d.keys.finnhubKey || d.keys.liveKey ? 'live prices on' : 'prices from your imports'}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
       <button class="opt" id="o-back"><span class="ic">${ic.cloud}</span><span><b>Backup</b><small>${ss.status === 'idle' ? 'Google Drive · saved ' + ago(new Date(ss.at).toISOString()) : ss.status === 'off' ? 'Only on this device right now' : ss.status === 'needs-auth' ? 'Google Drive · sign in again' : 'Google Drive · ' + ss.status}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
       <button class="opt" id="o-lock"><span class="ic">${ic.lock}</span><span><b>Lock Stack</b><small>Same passcode as The Avenue</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
       <div class="note" style="padding:0 4px">Stack only tracks. It never signs in to your bank or Fidelity, never stores passwords, and can't move money or place trades.</div>
@@ -565,7 +566,6 @@ function accountSheet(a) {
       ${isCashy ? `<button class="btn sm" id="as-in">${ic.in}In</button><button class="btn sm" id="as-out">${ic.out}Out</button>` : ''}
       <button class="btn sm" id="as-bal">${ic.pen}Balance</button><button class="btn sm" id="as-imp">${ic.file}Import</button>
     </div>
-    ${a.kind === 'paper' ? `<div class="note">Bell trades fake money, so it ${a.counts ? 'is counted (you turned this on)' : "isn't counted in your net worth"}. Change that in Accounts.</div>` : ''}
     <div class="sec-h" style="margin-top:16px"><span class="kicker">History</span><button class="link" id="as-edit">Edit account</button></div>
     <div class="rows" id="as-h">${M.timeline(d, a.id, 60).map(evRow).join('') || '<div class="empty">No history yet.</div>'}</div>`, (sh) => {
     draw(sh);
@@ -573,7 +573,7 @@ function accountSheet(a) {
     sh.querySelector('#as-in')?.addEventListener('click', () => txSheet(a, 1));
     sh.querySelector('#as-out')?.addEventListener('click', () => txSheet(a, -1));
     sh.querySelector('#as-bal').onclick = () => balanceSheet(a);
-    sh.querySelector('#as-imp').onclick = () => (a.kind === 'paper' ? keysSheet() : importSheet(a));
+    sh.querySelector('#as-imp').onclick = () => (St.liveFor(a) ? keysSheet() : importSheet(a));
     sh.querySelector('#as-edit').onclick = () => editAccountSheet(a);
     bindEvRows(sh);
   });
@@ -585,7 +585,7 @@ function editAccountSheet(a) {
     ${isNew ? `<label class="field"><span>Kind</span><select class="input" id="e-p">${provs.map((p) => `<option value="${p}">${p === 'other' ? 'Other bank or wallet' : PROVIDERS[p].name}</option>`).join('')}</select></label>` : ''}
     <label class="field"><span>Name</span><input class="input" id="e-n" value="${esc(a?.name || '')}" placeholder="Chase Savings"></label>
     <div class="field"><span>Color</span><div class="swatches">${COLORS.map((c) => `<button style="background:${c}" data-c="${c}" class="${(a?.color || COLORS[1]) === c ? 'on' : ''}"></button>`).join('')}</div></div>
-    ${!isNew ? `<label class="toggle"><span><b>Count in net worth</b><div class="note" style="margin:2px 0 0">${a.kind === 'paper' ? 'Bell is fake money, so this starts off.' : 'Turn off for money that isn\u2019t really yours.'}</div></span><input type="checkbox" id="e-c" ${a.counts ? 'checked' : ''}></label>` : ''}
+    ${!isNew ? `<label class="toggle"><span><b>Count in net worth</b><div class="note" style="margin:2px 0 0">Turn off for money that isn\u2019t really yours.</div></span><input type="checkbox" id="e-c" ${a.counts ? 'checked' : ''}></label>` : ''}
   </div><div class="actions">${!isNew ? `<button class="btn" id="e-a">${a.archived ? 'Show again' : 'Hide'}</button>` : ''}<button class="btn primary" id="e-s">Save</button></div>`, (sh) => {
     let color = a?.color || COLORS[1];
     $$('[data-c]', sh).forEach((b) => b.onclick = () => { color = b.dataset.c; $$('[data-c]', sh).forEach((x) => x.classList.toggle('on', x === b)); });
@@ -652,14 +652,14 @@ function importSheet(target = null) {
   });
 }
 
-// ---------- keys: Bell + live prices (stored on this device only) ----------
+// ---------- keys: Alpaca + live prices (stored on this device only) ----------
 function keysSheet() {
   const k = S.d.keys;
-  sheet(`<h3>Bell and <i>live prices</i></h3><p class="lede">Keys stay on this device. They're never synced, never in a repo, and Stack only reads with them.</p>
-    <div class="kicker" style="margin:6px 0 10px">Bell (Alpaca paper account)</div><div class="form">
-      <label class="field"><span>API key ID</span><input class="input" id="k-ak" value="${esc(k.alpacaKey || '')}" placeholder="PK…" autocomplete="off" spellcheck="false"></label>
-      <label class="field"><span>Secret key</span><input class="input" id="k-as" type="password" value="${esc(k.alpacaSecret || '')}" placeholder="Paste from Alpaca" autocomplete="off"></label>
-      <div class="note" style="margin:0">Use the paper-trading key from Bell's Alpaca account (alpaca.markets › Paper › API keys). The same key also gives free live prices.</div>
+  sheet(`<h3>Alpaca and <i>live prices</i></h3><p class="lede">Keys stay on this device. They're never synced, backed up or put in a repo, and Stack only reads with them.</p>
+    <div class="kicker" style="margin:6px 0 10px">Your Alpaca account (real money)</div><div class="form">
+      <label class="field"><span>API key ID</span><input class="input" id="k-ak" value="${esc(k.liveKey || '')}" placeholder="AK…" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span>Secret key</span><input class="input" id="k-as" type="password" value="${esc(k.liveSecret || '')}" placeholder="Paste from Alpaca" autocomplete="off"></label>
+      <div class="note" style="margin:0">On alpaca.markets, switch to your live account, then open API keys and make a new key. Alpaca keys can trade, which is why this one stays only on this device. Stack itself only reads your balance, positions and past trades with it. The same key gives free live prices too.</div>
     </div>
     <div class="kicker" style="margin:20px 0 10px">Live prices without Alpaca (optional)</div>
     <label class="field"><span>Finnhub free key</span><input class="input" id="k-fh" value="${esc(k.finnhubKey || '')}" placeholder="From finnhub.io (free account)" autocomplete="off" spellcheck="false"></label>
@@ -667,10 +667,10 @@ function keysSheet() {
     <div class="note" id="k-out"></div>`, (sh) => {
     sh.querySelector('#k-save').onclick = async () => {
       if (DEMO) return toast('Sample mode: nothing is saved');
-      await St.saveKeys({ alpacaKey: sh.querySelector('#k-ak').value.trim(), alpacaSecret: sh.querySelector('#k-as').value.trim(), finnhubKey: sh.querySelector('#k-fh').value.trim() });
+      await St.saveKeys({ liveKey: sh.querySelector('#k-ak').value.trim(), liveSecret: sh.querySelector('#k-as').value.trim(), finnhubKey: sh.querySelector('#k-fh').value.trim(), alpacaKey: '', alpacaSecret: '' });
       const o = sh.querySelector('#k-out'); o.textContent = 'Checking…';
-      const b = S.d.keys.alpacaKey ? await St.refreshBell() : null; const p = await St.refreshPrices();
-      o.textContent = [b ? (b.error || 'Bell connected.') : '', p.of ? (p.got ? `Live prices: ${p.got} of ${p.of}.` : 'Prices didn\u2019t come through.') : ''].filter(Boolean).join(' ') || 'Saved.';
+      const b = S.d.keys.liveKey ? await St.refreshAlpaca() : null; const p = await St.refreshPrices();
+      o.textContent = [b ? (b.error || 'Alpaca connected.') : '', p.of ? (p.got ? `Live prices: ${p.got} of ${p.of}.` : 'Prices didn\u2019t come through.') : ''].filter(Boolean).join(' ') || 'Saved.';
       render();
     };
   });
@@ -684,7 +684,7 @@ function backupSheet() {
       ${cid ? `<button class="opt" id="bk-g"><span class="ic">${ic.cloud}</span><span><b>${google.connected('drive') ? 'Google Drive · ' + esc(google.email('drive') || 'connected') : 'Connect Google Drive'}</b><small>${ss.status === 'idle' ? 'Saved ' + ago(new Date(ss.at).toISOString()) : ss.status === 'needs-auth' ? 'Tap to sign in again' : google.connected('drive') ? 'Tap to sync now' : 'Free, uses your own Drive'}</small></span></button>` : `<div class="note" style="margin:0 0 6px">Google Drive backup turns on once the Hideaway's Google setup is done (one time, shared by all four apps).</div>`}
       <button class="opt" id="bk-x"><span class="ic">${ic.file}</span><span><b>Save a backup file</b><small>Everything in Stack, as one file you keep</small></span></button>
       <label class="opt"><input type="file" hidden id="bk-i" accept=".json,application/json"><span class="ic">${ic.refresh}</span><span><b>Restore from a file</b><small>Adds anything newer from a Stack backup</small></span></label>
-    </div><div class="note">Keys for Bell and prices are never in backups.</div>`, (sh) => {
+    </div><div class="note">Keys for Alpaca and prices are never in backups.</div>`, (sh) => {
     sh.querySelector('#bk-g')?.addEventListener('click', () => { if (DEMO) return toast('Sample mode'); if (!google.token('drive')) return google.connect('drive'); sync.now().then(() => { toast('Synced'); closeSheet(); }); });
     sh.querySelector('#bk-x').onclick = async () => {
       if (DEMO) return toast('Sample mode');
@@ -948,8 +948,8 @@ async function start() {
   sync.onState(() => { if (view === 'accounts') render(); });
   if (!back) google.renewIfNeeded('drive');
   runInbox();
-  // fresh prices + Bell when opened (quietly)
-  if (S.d.keys.alpacaKey || S.d.keys.finnhubKey) { St.refreshPrices().then(() => (S.d.keys.alpacaKey ? St.refreshBell() : null)).then(() => render()).catch(() => {}); }
+  // fresh prices + your live Alpaca account when opened (quietly)
+  if (S.d.keys.liveKey || S.d.keys.finnhubKey) { St.refreshPrices().then(() => (S.d.keys.liveKey ? St.refreshAlpaca() : null)).then(() => render()).catch(() => {}); }
   else if (S.d.holdings.length) St.snapshotLive();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 }

@@ -13,6 +13,7 @@ export const PROVIDERS = {
   venmo:    { name: 'Venmo', kind: 'wallet', color: '#63c6ff', mark: 'V' },
   cashapp:  { name: 'Cash App', kind: 'wallet', color: '#a6f25c', mark: '$' },
   cash:     { name: 'Cash on hand', kind: 'cash', color: '#e9c77b', mark: 'cash' },
+  alpaca:   { name: 'Alpaca', kind: 'brokerage', color: '#f2c94c', mark: 'A' },
   bell:     { name: 'Bell', kind: 'paper', color: '#b9a3ff', mark: 'bell' },
   other:    { name: 'Account', kind: 'bank', color: '#9aa3ad', mark: '•' },
 };
@@ -25,21 +26,30 @@ export const on = (fn) => (S.listeners.add(fn), () => S.listeners.delete(fn));
 
 function starterAccounts() {
   const mk = (provider, sort) => ({ id: uid(), provider, kind: PROVIDERS[provider].kind, name: PROVIDERS[provider].name, color: PROVIDERS[provider].color, counts: provider !== 'bell', sort, archived: false, created_at: nowISO() });
-  return [mk('fidelity', 10), mk('chase', 20), mk('venmo', 30), mk('cashapp', 40), mk('cash', 50), mk('bell', 60)];
+  return [mk('fidelity', 10), mk('alpaca', 15), mk('chase', 20), mk('venmo', 30), mk('cashapp', 40), mk('cash', 50)];
 }
 
 export async function load() {
-  const d = { accounts: [], balances: [], transactions: [], holdings: [], trades: [], wishlist: [], sell: [], updates: [], prices: {}, bell: null, settings: { ...DEFAULT_SETTINGS }, keys: {} };
+  const d = { accounts: [], balances: [], transactions: [], holdings: [], trades: [], wishlist: [], sell: [], updates: [], prices: {}, bell: null, live: {}, settings: { ...DEFAULT_SETTINGS }, keys: {} };
   for (const [k, col] of Object.entries(COLS)) d[k] = await store.all(col);
   for (const p of await store.all('stack.prices')) d.prices[p.id] = p;
   const misc = Object.fromEntries((await store.all('stack.misc')).map((x) => [x.id, x]));
-  d.bell = misc.bell?.value || null;
+  d.bell = null;   // Bell (paper) is no longer shown in Stack
+  d.live = { alpaca: misc.alpaca?.value || null };
   d.settings = { ...DEFAULT_SETTINGS, ...(misc.settings?.value || {}) };
   d.keys = (await store.meta('stack.keys')) || {};
   if (!d.accounts.length && !(await store.meta('stack.started'))) {
     d.accounts = starterAccounts();
     await store.putMany(COLS.accounts, d.accounts);
     await store.meta('stack.started', true);
+  }
+  // Dec 26: Stack shows Avy's real Alpaca account instead of Bell's paper one. Hide Bell (kept, not deleted) and add Alpaca once.
+  if (!(await store.meta('stack.real_alpaca'))) {
+    const bell = d.accounts.filter((a) => a.provider === 'bell' && !a.archived);
+    for (const a of bell) { a.archived = true; a.counts = false; }
+    if (bell.length) await store.putMany(COLS.accounts, bell);
+    if (!d.accounts.some((a) => a.provider === 'alpaca')) { const a = { id: uid(), provider: 'alpaca', kind: 'brokerage', name: 'Alpaca', color: PROVIDERS.alpaca.color, counts: true, sort: 15, archived: false, created_at: nowISO() }; d.accounts.push(a); await store.put(COLS.accounts, a); }
+    await store.meta('stack.real_alpaca', true);
   }
   S.d = d;
   return d;
@@ -115,7 +125,7 @@ export function upsertHolding(accountId, h) {
 export function setPrice(sym, { price, prev_close = null, source }) { const r = { id: sym, price: +price, prev_close: prev_close ?? S.d.prices[sym]?.prev_close ?? null, source, as_of: nowISO() }; S.d.prices[sym] = r; touch('stack.prices', r); }
 export function addTrade(accountId, t) { const r = { id: uid(), account_id: accountId, source: 'manual', created_at: nowISO(), bucket: 'swing', fees: 0, ...t }; S.d.trades.push(r); touch('trades', r); commit(`Logged ${t.side} ${t.symbol}`); }
 
-// ---- daily history points for brokerage + Bell (so the chart has a past) -----
+// ---- daily history points for brokerage accounts (so the chart has a past) -----
 export function snapshotLive() {
   const today = new Date().toDateString();
   for (const a of S.d.accounts) {
@@ -130,16 +140,17 @@ export function snapshotLive() {
 }
 
 // ---- prices (browser only, free) ----------------------------------------------
-// 1) Alpaca market data with the same key as Bell, if saved. 2) Finnhub free key, if saved.
+// 1) Alpaca market data with your Alpaca key, if saved. 2) Finnhub free key, if saved.
 // Otherwise prices stay at the last import or what you typed.
 export async function refreshPrices() {
   const syms = [...new Set([...S.d.holdings.filter((h) => h.asset_type !== 'money_market' && +h.quantity).map((h) => h.symbol),
     ...openSwingSymbols()])];
   if (!syms.length) return { got: 0, of: 0 };
   const st = S.d.keys; let got = 0; const errs = [];
-  if (st.alpacaKey && st.alpacaSecret) {
+  const ak = st.liveKey || st.alpacaKey, as = st.liveSecret || st.alpacaSecret;
+  if (ak && as) {
     try {
-      const r = await fetch(`https://data.alpaca.markets/v2/stocks/snapshots?feed=iex&symbols=${syms.join(',')}`, { headers: { 'APCA-API-KEY-ID': st.alpacaKey, 'APCA-API-SECRET-KEY': st.alpacaSecret } });
+      const r = await fetch(`https://data.alpaca.markets/v2/stocks/snapshots?feed=iex&symbols=${syms.join(',')}`, { headers: { 'APCA-API-KEY-ID': ak, 'APCA-API-SECRET-KEY': as } });
       if (r.ok) { const d = await r.json(); for (const [s, v] of Object.entries(d || {})) { const p = v?.latestTrade?.p ?? v?.dailyBar?.c; if (p) { setPrice(s, { price: +p, prev_close: v?.prevDailyBar?.c ?? null, source: 'alpaca' }); got++; } } }
       else errs.push('Alpaca ' + r.status);
     } catch { errs.push('Alpaca blocked'); }
@@ -160,38 +171,39 @@ function openSwingSymbols() {
 }
 
 // ---- Live investing accounts ----------------------------------------------
-// Each live source is read-only and keyed by provider. Invest shows whichever are ready and refreshes them
-// every 30 seconds while it's open. Fidelity has a slot: when a live Fidelity link is set up, add it here
-// (same shape: ready(), refresh() -> {connected, error}); until then Fidelity stays current through imports.
+// Each live source is read-only and keyed by provider. Invest shows it and refreshes every 30 seconds while open.
+// Fidelity has a slot: when a live Fidelity link is set up, add it here (same shape: ready(), refresh() -> {connected, error});
+// until then Fidelity stays current through imports.
 export const LIVE = {
-  bell: { name: 'Alpaca paper account', ready: () => !!(S.d.keys.alpacaKey && S.d.keys.alpacaSecret), refresh: () => refreshBell() },
+  alpaca: { name: 'Alpaca (real account)', ready: () => !!(S.d.keys.liveKey && S.d.keys.liveSecret), refresh: () => refreshAlpaca() },
   fidelity: null,
 };
 export const liveFor = (a) => (a && LIVE[a.provider]) || null;
 
-// Bell = Alpaca PAPER account. GET requests only: Stack never places, changes or cancels orders.
-export async function refreshBell() {
+// Avy's REAL Alpaca account. Only GET requests to read endpoints (account, positions, history, fills).
+// Stack never places, changes or cancels orders. The key stays on this device (store meta), never synced.
+export async function refreshAlpaca() {
   const st = S.d.keys;
-  if (!st.alpacaKey || !st.alpacaSecret) return { connected: false };
-  const h = { 'APCA-API-KEY-ID': st.alpacaKey, 'APCA-API-SECRET-KEY': st.alpacaSecret };
-  const get = async (p) => { const r = await fetch('https://paper-api.alpaca.markets' + p, { headers: h }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
+  if (!st.liveKey || !st.liveSecret) return { connected: false };
+  const h = { 'APCA-API-KEY-ID': st.liveKey, 'APCA-API-SECRET-KEY': st.liveSecret };
+  const get = async (p) => { const r = await fetch('https://api.alpaca.markets' + p, { method: 'GET', headers: h }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
   try {
     const [a, pos, hist, fills] = await Promise.all([get('/v2/account'), get('/v2/positions'),
       get('/v2/account/portfolio/history?period=1A&timeframe=1D').catch(() => null),
       get('/v2/account/activities/FILL?direction=desc&page_size=30').catch(() => [])]);
     const history = hist ? hist.timestamp.map((t, i) => [t * 1000, hist.equity[i]]).filter((x) => x[1] != null && x[1] > 0) : [];
-    S.d.bell = {
-      at: nowISO(), equity: +a.equity, last_equity: +a.last_equity, cash: +a.cash, buying_power: +a.buying_power,
+    S.d.live.alpaca = {
+      at: nowISO(), equity: +a.equity, last_equity: +a.last_equity, cash: +a.cash,
       start: history.length ? { at: history[0][0], equity: history[0][1] } : null,
-      positions: pos.map((p) => ({ symbol: p.symbol, qty: +p.qty, side: p.side, price: +p.current_price, avg: +p.avg_entry_price, value: +p.market_value, cost: +p.cost_basis, pl: +p.unrealized_pl, plpc: +p.unrealized_plpc, today: +p.change_today })),
+      positions: pos.map((p) => ({ symbol: p.symbol, qty: +p.qty, price: +p.current_price, avg: +p.avg_entry_price, value: +p.market_value, cost: +p.cost_basis, pl: +p.unrealized_pl, plpc: +p.unrealized_plpc, today: +p.change_today })),
       fills: (fills || []).map((f) => ({ id: f.id, symbol: f.symbol, side: f.side, qty: +f.qty, price: +f.price, at: f.transaction_time })),
       history,
     };
-    touch('stack.misc', { id: 'bell', value: S.d.bell });
+    touch('stack.misc', { id: 'alpaca', value: S.d.live.alpaca });
     snapshotLive();
     return { connected: true };
   } catch (e) {
-    return { connected: true, error: /401|403/.test(e.message) ? 'Alpaca said the key is wrong. Use Bell\u2019s paper key.' : 'Couldn\u2019t reach Alpaca from this browser. You can type Bell\u2019s balance instead.' };
+    return { connected: true, error: /401|403/.test(e.message) ? 'Alpaca said the key is wrong. Use a live (not paper) key.' : 'Couldn\u2019t reach Alpaca from this browser. You can type the balance instead.' };
   }
 }
 
@@ -200,7 +212,7 @@ export const total = () => netWorth(S.d);
 // A store that works on the in-memory copy (sample mode): same calls as the kit store, nothing saved.
 export function memStore() {
   const key = (col) => Object.entries(COLS).find(([, c]) => c === col)?.[0];
-  const list = (col) => { const k = key(col); if (k) return S.d[k]; if (col === 'stack.prices') return Object.values(S.d.prices); if (col === 'stack.misc') return S.d.bell ? [{ id: 'bell', value: S.d.bell }] : []; return (S.mem ||= {})[col] ||= []; };
+  const list = (col) => { const k = key(col); if (k) return S.d[k]; if (col === 'stack.prices') return Object.values(S.d.prices); if (col === 'stack.misc') return S.d.live?.alpaca ? [{ id: 'alpaca', value: S.d.live.alpaca }] : []; return (S.mem ||= {})[col] ||= []; };
   const put1 = (col, o) => { const r = { ...o, id: o.id || uid(), updated_at: Date.now() }; const k = key(col);
     if (col === 'stack.prices') { S.d.prices[r.id] = r; return r; }
     const arr = list(col); const i = arr.findIndex((x) => x.id === r.id); if (i >= 0) arr[i] = r; else arr.push(r); if (!k && col !== 'stack.misc') S.mem[col] = arr; return r; };

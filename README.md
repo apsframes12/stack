@@ -3,9 +3,9 @@
 Avy's net worth tracker, part of **The Hideaway** (inside The Avenue).
 Live: https://apsframes12.github.io/stack/ · Sample data: https://apsframes12.github.io/stack/?demo
 
-- **Net worth** with growth over time, one balance per account: Fidelity, Chase, Venmo, Cash App, cash on hand, and Bell.
+- **Net worth** with growth over time, one balance per account: Fidelity, Chase, Venmo, Cash App, cash on hand, and your real Alpaca account.
 - **Invest:** Fidelity ETFs and index funds (value, gain, share of the account) and swing trades (open, closed, realized gain, win rate, average hold).
-- **Bell** is Alpaca paper money, so it's shown but not counted in net worth unless turned on.
+- **Alpaca** is your real account, read live with a key kept only on your device and counted in net worth. Bell's paper account isn't shown in Stack.
 - **Activity** timeline, this month's money in and out, where-it-sits donut.
 - **Tell Stack** box: "I just got $100 cash", "Chase is 842", "moved 50 from cash to Chase".
 
@@ -16,12 +16,12 @@ plus a backup file. No server, no database, nothing in this repo. Alpaca and Fin
 device (store meta) and are never synced or backed up.
 
 Stack only tracks. It never signs in to a bank or brokerage, stores no passwords, and cannot move money or place trades.
-Alpaca calls are read-only GETs to the paper API.
+Alpaca calls are read-only GETs to api.alpaca.markets (account, positions, portfolio history, fills). Stack never places, changes or cancels orders.
 
 ## Getting data in
 - Type balances, or use the Tell Stack box.
 - CSV imports, read in the browser: Fidelity positions + activity, Chase checking/savings and card, Venmo statement, Cash App activity, or any spreadsheet.
-- Live prices: Alpaca market data with Bell's paper key, or a free Finnhub key. Otherwise prices come from the last import.
+- Live prices: Alpaca market data with your Alpaca key, or a free Finnhub key. Otherwise prices come from the last import.
 
 ## Other Hideaway apps
 Put a record in `hideaway.actions` with `target: 'stack'`, `status: 'pending'`, `type`, `payload`. Stack applies it next time it's open

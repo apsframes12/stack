@@ -243,3 +243,4 @@ html, body.hw { overflow-x: hidden; }
 .live.warn { color: var(--warn); background: rgba(245,184,74,.1); }
 @keyframes blink { 50% { opacity: .25; } }
 .hero .kicker .tag { margin-left: 2px; }
+.inv-chips .livedot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }

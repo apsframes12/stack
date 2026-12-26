@@ -19,7 +19,7 @@
 //   stack.sell_add    {name*, value (est. resale), where (eBay, Facebook…), note}
 //   stack.sell_status {match | id, status: deciding|listed|donated|kept, where}
 //   stack.sold        {match | id | name, price*, account (default cash on hand)}   marks it sold and adds the money
-// account / from / to are loose names: "cash", "cash app", "venmo", "chase", "fidelity", "bell", or an account's own name.
+// account / from / to are loose names: "cash", "cash app", "venmo", "chase", "fidelity", "alpaca", or an account's own name.
 
 // Stack's data only syncs from Stack itself, so other apps leave stack.* actions pending for Stack to apply.
 export const HOME = 'stack';
@@ -30,7 +30,7 @@ const $ = (n) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const STARTERS = [
   ['fidelity', 'Fidelity', 'brokerage', '#3fae6a', 10], ['chase', 'Chase', 'bank', '#4c7dff', 20], ['venmo', 'Venmo', 'wallet', '#63c6ff', 30],
-  ['cashapp', 'Cash App', 'wallet', '#a6f25c', 40], ['cash', 'Cash on hand', 'cash', '#e9c77b', 50], ['bell', 'Bell', 'paper', '#b9a3ff', 60],
+  ['cashapp', 'Cash App', 'wallet', '#a6f25c', 40], ['cash', 'Cash on hand', 'cash', '#e9c77b', 50], ['alpaca', 'Alpaca', 'brokerage', '#f2c94c', 15],
 ];
 
 async function accounts(store) {
@@ -45,7 +45,7 @@ async function accounts(store) {
 function find(list, hint) {
   const h = String(hint ?? 'cash').toLowerCase().trim();
   const prov = /cash ?app|cashapp/.test(h) ? 'cashapp' : /venmo/.test(h) ? 'venmo' : /chase|bank|checking|savings/.test(h) ? 'chase'
-    : /fidelity|brokerage|roth|ira/.test(h) ? 'fidelity' : /bell|alpaca|bot/.test(h) ? 'bell'
+    : /fidelity|brokerage|roth|ira/.test(h) ? 'fidelity' : /alpaca/.test(h) ? 'alpaca' : /bell|bot/.test(h) ? 'bell'
     : /^(cash|cash on hand|wallet|physical cash|bills|)$/.test(h) ? 'cash' : null;
   return (prov && list.find((a) => a.provider === prov)) || list.find((a) => a.name.toLowerCase() === h) || list.find((a) => h && a.name.toLowerCase().includes(h)) || null;
 }
@@ -55,11 +55,13 @@ export async function balances(store) {
   const [list, bal, tx, hold, prices] = await Promise.all([accounts(store), store.all('stack.balances'), store.all('stack.transactions'), store.all('stack.holdings'), store.all('stack.prices')]);
   const px = Object.fromEntries(prices.map((p) => [p.id, +p.price]));
   const misc = await store.get('stack.misc', 'bell');
+  const alp = (await store.get('stack.misc', 'alpaca'))?.value;
   return list.map((a) => {
     const cps = bal.filter((b) => b.account_id === a.id).sort((x, y) => T(y.at) - T(x.at));
     const cp = cps[0];
     let v;
-    if (a.kind === 'brokerage') {
+    if (a.kind === 'brokerage' && a.provider === 'alpaca' && alp?.equity != null) v = +alp.equity;
+    else if (a.kind === 'brokerage') {
       const hs = hold.filter((h) => h.account_id === a.id && +h.quantity);
       v = hs.length ? hs.reduce((s, h) => s + +h.quantity * (h.asset_type === 'money_market' ? 1 : px[h.symbol] ?? +h.last_price ?? 0), 0) : cp ? +cp.balance : 0;
     } else if (a.kind === 'paper') v = misc?.value?.equity ?? (cp ? +cp.balance : 0);
