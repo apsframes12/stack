@@ -11,7 +11,18 @@
 //   stack.move        {amount, from, to, note}          between his own accounts ("deposited 200 cash into Chase")
 //   stack.log_trade   {symbol, side: buy|sell, quantity, price, date 'YYYY-MM-DD', bucket: swing|long, fees}
 //   stack.summary     {}                                -> {net_worth, accounts:[{name, balance, counts}], say}
+// Wishlist (things he wants to buy; collection 'stack.wishlist'):
+//   stack.wish_add    {name*, price, url, priority: high|medium|low, target_date 'YYYY-MM-DD', note}
+//   stack.wish_bought {match | id, price, account}       marks it bought and takes the price out of that account (default: none taken)
+//   stack.wish_remove {match | id}
+// Items to get rid of (collection 'stack.sell'):
+//   stack.sell_add    {name*, value (est. resale), where (eBay, Facebook…), note}
+//   stack.sell_status {match | id, status: deciding|listed|donated|kept, where}
+//   stack.sold        {match | id | name, price*, account (default cash on hand)}   marks it sold and adds the money
 // account / from / to are loose names: "cash", "cash app", "venmo", "chase", "fidelity", "bell", or an account's own name.
+
+// Stack's data only syncs from Stack itself, so other apps leave stack.* actions pending for Stack to apply.
+export const HOME = 'stack';
 
 const T = (x) => new Date(x).getTime();
 const r2 = (n) => Math.round(n * 100) / 100;
@@ -61,6 +72,18 @@ export async function summary(store) {
   const b = await balances(store);
   const nw = r2(b.filter((x) => x.counts).reduce((s, x) => s + x.balance, 0));
   return { net_worth: nw, accounts: b, say: `Your net worth is ${$(nw)}. ` + b.filter((x) => x.counts).map((x) => `${x.name} ${$(x.balance)}`).join(', ') + '.' };
+}
+
+// find a wishlist / sell record by id or by words in its name
+async function pick(store, col, p, open, soft = false) {
+  const all = await store.all(col);
+  if (p.id) { const x = all.find((r) => r.id === p.id); if (x) return x; }
+  const words = String(p.match ?? p.name ?? '').toLowerCase().replace(/\b(my|the|old|a|an)\b/g, ' ').split(/\s+/).filter(Boolean);
+  const score = (r) => words.filter((w) => r.name.toLowerCase().includes(w)).length;
+  const best = all.filter(open).map((r) => [score(r), r]).filter(([n]) => n > 0).sort((a, b) => b[0] - a[0])[0];
+  if (best) return best[1];
+  if (soft) return null;
+  throw new Error(`Couldn't find "${p.match ?? p.name ?? ''}"`);
 }
 
 const amount = (v) => { const n = Math.abs(parseFloat(String(v ?? '').replace(/[$,\s]/g, ''))); if (!isFinite(n) || !n) throw new Error('Need an amount'); return r2(n); };
@@ -113,6 +136,45 @@ export async function apply(store, { type, payload = {}, said = null, source = '
       if (!sym || !q || !isFinite(px)) throw new Error('Need a symbol, shares and price');
       await store.put('stack.trades', { account_id: a.id, at: when(p.date), symbol: sym, side, quantity: q, price: px, fees: +p.fees || 0, bucket: p.bucket === 'long' ? 'long' : 'swing', note, source: src });
       return { say: `Logged in Stack: ${side === 'buy' ? 'bought' : 'sold'} ${q} ${sym} at ${$(px)}. That's a record only. Nothing was bought or sold.` };
+    }
+    case 'wish_add': {
+      const name = String(p.name || p.title || '').trim(); if (!name) throw new Error('Need a name');
+      const rec = await store.put('stack.wishlist', { name: name.slice(0, 80), price: p.price != null && p.price !== '' ? r2(Math.abs(parseFloat(String(p.price).replace(/[$,\s]/g, ''))) || 0) : null,
+        url: /^https:\/\//.test(p.url || '') ? String(p.url).slice(0, 500) : null, priority: ['high', 'medium', 'low'].includes(p.priority) ? p.priority : 'medium',
+        target_date: /^\d{4}-\d{2}-\d{2}$/.test(p.target_date || '') ? p.target_date : null, note, status: 'wanted', created_at: new Date().toISOString(), source: src, said });
+      return { id: rec.id, say: `Added ${name}${rec.price ? ` (${$(rec.price)})` : ''} to your wishlist.` };
+    }
+    case 'wish_bought': case 'wish_remove': {
+      const w = await pick(store, 'stack.wishlist', p, (x) => x.status !== 'bought');
+      if (verb === 'wish_remove') { await store.del('stack.wishlist', w.id); return { say: `Took ${w.name} off your wishlist.` }; }
+      const price = p.price != null && p.price !== '' ? amount(p.price) : w.price;
+      let spent = '';
+      if (price && p.account) { const acc = await need(p.account); await store.put('stack.transactions', { account_id: acc.id, at: when(p.date), amount: -price, kind: 'spend', description: `Bought ${w.name}`, source: src, said }); spent = ` and took ${$(price)} out of ${acc.name}`; }
+      await store.put('stack.wishlist', { ...w, status: 'bought', bought_at: when(p.date), bought_price: price ?? null });
+      return { say: `Marked ${w.name} as bought${spent}.` };
+    }
+    case 'sell_add': {
+      const name = String(p.name || p.title || '').trim(); if (!name) throw new Error('Need a name');
+      const v = p.value ?? p.price;
+      const rec = await store.put('stack.sell', { name: name.slice(0, 80), value: v != null && v !== '' ? r2(Math.abs(parseFloat(String(v).replace(/[$,\s]/g, ''))) || 0) : null,
+        where: p.where ? String(p.where).slice(0, 40) : null, note, status: 'deciding', created_at: new Date().toISOString(), source: src, said });
+      return { id: rec.id, say: `Added ${name} to things to get rid of${rec.value ? ` (about ${$(rec.value)})` : ''}.` };
+    }
+    case 'sell_status': {
+      const it = await pick(store, 'stack.sell', p, (x) => x.status !== 'sold');
+      const st = ['deciding', 'listed', 'donated', 'kept'].includes(p.status) ? p.status : 'listed';
+      await store.put('stack.sell', { ...it, status: st, where: p.where ? String(p.where).slice(0, 40) : it.where, [st + '_at']: new Date().toISOString() });
+      return { say: `${it.name} is now ${({ deciding: 'back on the list', listed: 'listed' + (p.where ? ' on ' + p.where : ''), donated: 'marked donated', kept: 'marked as keeping' })[st]}.` };
+    }
+    case 'sold': {
+      const price = amount(p.price ?? p.amount);
+      let it = await pick(store, 'stack.sell', p, (x) => x.status !== 'sold', true);
+      if (!it) it = await store.put('stack.sell', { name: String(p.name || p.match || 'Item').slice(0, 80), value: price, status: 'deciding', created_at: new Date().toISOString(), source: src });
+      const acc = await need(p.account ?? 'cash');
+      await store.put('stack.transactions', { account_id: acc.id, at: when(p.date), amount: price, kind: 'income', description: `Sold ${it.name}`, source: src, said });
+      await store.put('stack.sell', { ...it, status: 'sold', sold_price: price, sold_at: when(p.date), sold_to: acc.id });
+      const r = await after(acc);
+      return { say: `Sold ${it.name} for ${$(price)}. Added it to ${acc.name}, now ${$(r.balance)}.` };
     }
     default: throw new Error(`Stack doesn't know "${type}"`);
   }

@@ -4,11 +4,12 @@ export { HIDEAWAY, APPS } from './config.js';
 export { store, sync, uid, useDatabase } from './store.js';
 export { google, NeedsGoogle, SCOPES } from './google.js';
 export { unlock, lockNow, isUnlocked } from './lock.js';
+export { inbox, INBOX_NAME } from './inbox.js';
 import { HIDEAWAY, APPS } from './config.js';
 import { store } from './store.js';
 
-// ---- Actions: one app (mostly Jarvis) asks another to do something ----
-// act('docket.add_test', { title:'Chemistry test', date:'2027-01-08', course:'AP Chemistry' }, 'I have a chem test next Friday', 'jarvis')
+// ---- Actions: one app (or the Claude inbox) asks another to do something ----
+// act('docket.add_test', { title:'Chemistry test', date:'2027-01-08', course:'AP Chemistry' }, 'I have a chem test next Friday', 'claude')
 // If kit/<target>-actions.js exists in this app, it runs right away; the action is logged in
 // 'hideaway.actions' either way (status applied | failed | pending). Pending ones are applied by
 // the target app the next time it opens (drainInbox).
@@ -18,7 +19,9 @@ export async function act(type, payload = {}, said = null, source = 'app') {
   const rec = { target, type, payload, said, source, status: 'pending', created_at: Date.now() };
   let mod = null;
   try { mod = await import(`./${target}-actions.js`); } catch { /* that app's actions are not in this app's kit */ }
-  if (mod && mod.apply) {
+  // A module with HOME (e.g. stack-actions.js) only runs inside that app, because only that app syncs its data.
+  const away = mod && mod.HOME && !location.pathname.includes('/' + mod.HOME + '/') && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  if (mod && mod.apply && !away) {
     try { rec.result = await mod.apply(store, { type, payload, said, source }); rec.status = 'applied'; rec.applied_at = Date.now(); }
     catch (e) { rec.status = 'failed'; rec.error = e.message || String(e); }
   }

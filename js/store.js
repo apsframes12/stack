@@ -17,7 +17,7 @@ export const PROVIDERS = {
   other:    { name: 'Account', kind: 'bank', color: '#9aa3ad', mark: '•' },
 };
 
-export const COLS = { accounts: 'stack.accounts', balances: 'stack.balances', transactions: 'stack.transactions', holdings: 'stack.holdings', trades: 'stack.trades' };
+export const COLS = { accounts: 'stack.accounts', balances: 'stack.balances', transactions: 'stack.transactions', holdings: 'stack.holdings', trades: 'stack.trades', wishlist: 'stack.wishlist', sell: 'stack.sell', updates: 'stack.updates' };
 const DEFAULT_SETTINGS = { range: '1M', hide: false };
 
 export const S = { d: null, listeners: new Set(), dirty: new Map() };
@@ -29,7 +29,7 @@ function starterAccounts() {
 }
 
 export async function load() {
-  const d = { accounts: [], balances: [], transactions: [], holdings: [], trades: [], prices: {}, bell: null, settings: { ...DEFAULT_SETTINGS }, keys: {} };
+  const d = { accounts: [], balances: [], transactions: [], holdings: [], trades: [], wishlist: [], sell: [], updates: [], prices: {}, bell: null, settings: { ...DEFAULT_SETTINGS }, keys: {} };
   for (const [k, col] of Object.entries(COLS)) d[k] = await store.all(col);
   for (const p of await store.all('stack.prices')) d.prices[p.id] = p;
   const misc = Object.fromEntries((await store.all('stack.misc')).map((x) => [x.id, x]));
@@ -181,3 +181,20 @@ export async function refreshBell() {
 }
 
 export const total = () => netWorth(S.d);
+
+// A store that works on the in-memory copy (sample mode): same calls as the kit store, nothing saved.
+export function memStore() {
+  const key = (col) => Object.entries(COLS).find(([, c]) => c === col)?.[0];
+  const list = (col) => { const k = key(col); if (k) return S.d[k]; if (col === 'stack.prices') return Object.values(S.d.prices); if (col === 'stack.misc') return S.d.bell ? [{ id: 'bell', value: S.d.bell }] : []; return (S.mem ||= {})[col] ||= []; };
+  const put1 = (col, o) => { const r = { ...o, id: o.id || uid(), updated_at: Date.now() }; const k = key(col);
+    if (col === 'stack.prices') { S.d.prices[r.id] = r; return r; }
+    const arr = list(col); const i = arr.findIndex((x) => x.id === r.id); if (i >= 0) arr[i] = r; else arr.push(r); if (!k && col !== 'stack.misc') S.mem[col] = arr; return r; };
+  return {
+    async all(col) { return list(col).slice(); },
+    async get(col, id) { return list(col).find((x) => x.id === id) || null; },
+    async put(col, o) { const r = put1(col, o); return r; },
+    async putMany(col, l) { return l.map((o) => put1(col, o)); },
+    async del(col, id) { const k = key(col); if (k) S.d[k] = S.d[k].filter((x) => x.id !== id); },
+    async meta(k, v) { S.meta ||= { 'stack.started': true }; if (v === undefined) return S.meta[k]; S.meta[k] = v; },
+  };
+}

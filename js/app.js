@@ -1,7 +1,7 @@
 // Stack — the app. Home (net worth), Invest (Fidelity + swing trades + Bell), Activity, Accounts.
 import { unlock, lockNow, isUnlocked } from '../kit/lock.js';
 import { store, sync } from '../kit/store.js';
-import { act, drainInbox } from '../kit/hideaway.js';
+import { act, drainInbox, inbox } from '../kit/hideaway.js';
 import { apply as kitApply } from '../kit/stack-actions.js';
 import { google } from '../kit/google.js';
 import { APPS, HIDEAWAY } from '../kit/config.js';
@@ -10,7 +10,8 @@ import * as St from './store.js';
 import { S, PROVIDERS } from './store.js';
 import { lineChart, spark, donut } from './charts.js';
 import { parseSay, describe } from './say.js';
-import { apply, fromSay } from './actions.js';
+import { fromSay } from './actions.js';
+import { memStore } from './store.js';
 import { parseCSV, detect, read, LABEL, PROVIDER } from './importers.js';
 import { demoData } from './demo.js';
 
@@ -26,6 +27,7 @@ const ic = {
   home: I('<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>'),
   invest: I('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'),
   activity: I('<path d="M4 6h16M4 12h10M4 18h7"/>'),
+  lists: I('<path d="M5 4h14v16l-7-4-7 4z"/>'),
   accounts: I('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/><path d="M7 15h3"/>'),
   plus: I('<path d="M12 5v14M5 12h14"/>'),
   eye: I('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
@@ -43,6 +45,12 @@ const ic = {
   say: I('<path d="M4 5h16v10H9l-5 4z"/>'), lock: I('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
   cloud: I('<path d="M7 18a4.5 4.5 0 1 1 1-8.9A6 6 0 0 1 19.5 11 3.5 3.5 0 0 1 18 18z"/>'),
   refresh: I('<path d="M20 11a8 8 0 0 0-14.7-4.3L4 8M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.7 4.3L20 16M20 20v-4h-4"/>'),
+  list: I('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01"/>'),
+  bag: I('<path d="M5 8h14l-1 12H6z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>'),
+  tag: I('<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="7.5" r="1.5"/>'),
+  send: I('<path d="M4 12l16-8-6 16-2-6z"/>'),
+  link: I('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'),
+  camera: I('<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'),
   key: I('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'), trash: I('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
 };
 const LOGO = `<svg viewBox="0 0 24 24" fill="none"><rect x="5" y="15" width="14" height="3.4" rx="1.2" fill="#3ddc97"/><rect x="6.5" y="10.3" width="11" height="3.4" rx="1.2" fill="#3ddc97" opacity=".72"/><rect x="8" y="5.6" width="8" height="3.4" rx="1.2" fill="#3ddc97" opacity=".45"/></svg>`;
@@ -80,7 +88,8 @@ const hasAny = (a) => !!lastUpdate(a) || S.d.holdings.some((h) => h.account_id =
 
 // ---------- shell ----------
 let view = 'home', range = '1M';
-const NAV = [['home', 'Home'], ['invest', 'Invest'], ['activity', 'Activity'], ['accounts', 'Accounts']];
+const NAV = [['home', 'Home'], ['invest', 'Invest'], ['lists', 'Lists'], ['activity', 'Activity'], ['accounts', 'Accounts']];
+const VIEWS = [...NAV.map(([k]) => k), 'updates'];
 function shell() {
   document.body.innerHTML = `
   ${DEMO ? '<div class="demo-flag">Sample data</div>' : ''}
@@ -88,7 +97,7 @@ function shell() {
     <aside class="side">
       <a class="brand" href="./">${'<span class="logo">' + LOGO + '</span>'}<b>Stack</b></a>
       ${NAV.map(([k, l]) => `<button class="nav" data-go="${k}">${ic[k]}${l}</button>`).join('')}
-      <button class="btn primary add" data-add>${ic.plus}Add or update</button>
+      <button class="btn primary add" data-go="updates">${ic.say}Update</button>
       <div class="grow"></div>
       <button class="nav" data-hide>${ic.eye}<span>Hide amounts</span></button>
       <button class="nav" data-switch>${ic.grid}The Hideaway</button>
@@ -97,9 +106,9 @@ function shell() {
     <main class="main" id="main"></main>
   </div>
   <nav class="tabs glass">
-    ${NAV.slice(0, 2).map(([k, l]) => `<button data-go="${k}">${ic[k]}${l}</button>`).join('')}
-    <button class="fab" data-add aria-label="Add or update">${ic.plus}</button>
-    ${NAV.slice(2).map(([k, l]) => `<button data-go="${k}">${ic[k]}${l}</button>`).join('')}
+    ${[NAV[0], NAV[1]].map(([k, l]) => `<button data-go="${k}">${ic[k]}${l}</button>`).join('')}
+    <button class="fab" data-go="updates" aria-label="Update">${ic.say}</button>
+    ${[NAV[2], NAV[4]].map(([k, l]) => `<button data-go="${k}">${ic[k]}${l}</button>`).join('')}
   </nav>`;
   document.addEventListener('click', (e) => {
     const g = e.target.closest('[data-go]'); if (g) { go(g.dataset.go); return; }
@@ -110,7 +119,7 @@ function shell() {
   });
   document.body.classList.toggle('hide-amt', !!S.d.settings.hide);
 }
-addEventListener('hashchange', () => { const v = location.hash.slice(1); if (S.d && NAV.some(([k]) => k === v) && v !== view) { view = v; render(); } });
+addEventListener('hashchange', () => { const v = location.hash.slice(1); if (S.d && VIEWS.includes(v) && v !== view) { view = v; render(); } });
 function go(v) { view = v; history.replaceState(null, '', '#' + v); render(); window.scrollTo({ top: 0 }); }
 function toggleHide() { const h = !S.d.settings.hide; if (DEMO) S.d.settings.hide = h; else St.saveSettings({ hide: h }); document.body.classList.toggle('hide-amt', h); render(); }
 function topbar(title, extra = '') {
@@ -119,10 +128,11 @@ function topbar(title, extra = '') {
 }
 function render() {
   $$('[data-go]').forEach((b) => b.classList.toggle('on', b.dataset.go === view));
+  document.body.classList.toggle('v-updates', view === 'updates');
   const m = $('#main');
-  m.innerHTML = ({ home: homeHTML, invest: investHTML, activity: activityHTML, accounts: accountsHTML })[view]();
+  m.innerHTML = ({ home: homeHTML, invest: investHTML, activity: activityHTML, accounts: accountsHTML, lists: listsHTML, updates: updatesHTML })[view]();
   m.firstElementChild?.classList.add('fade-in');
-  ({ home: homeMount, invest: investMount, activity: activityMount, accounts: accountsMount })[view]?.();
+  ({ home: homeMount, invest: investMount, activity: activityMount, accounts: accountsMount, lists: listsMount, updates: updatesMount })[view]?.();
 }
 
 // ---------- HOME ----------
@@ -143,7 +153,7 @@ function homeHTML() {
     </section>
     <section class="home-right">
       ${empty ? '' : monthCard()}
-      <div class="say" id="say">${ic.say}<input id="sayin" placeholder="Tell Stack: got $100 cash" autocomplete="off" enterkeyhint="done"><button class="btn sm primary" id="saygo" disabled>Add</button></div>
+      <div class="say" id="say">${ic.say}<input id="sayin" placeholder="Type an update: got $100 cash" autocomplete="off" enterkeyhint="done"><button class="btn sm primary" id="saygo" disabled>Add</button></div>
       <div class="say-prev" id="sayprev"></div>
       ${empty ? setupCard() : ''}
     </section>
@@ -206,26 +216,7 @@ function homeMount() {
   bindEvRows();
   $('#startbal')?.addEventListener('click', setupSheet);
   $('#startimp')?.addEventListener('click', () => importSheet());
-  // Tell Stack
-  const inp = $('#sayin'), btn = $('#saygo'), prev = $('#sayprev');
-  let cur = null;
-  inp.addEventListener('input', () => {
-    cur = parseSay(inp.value);
-    btn.disabled = !cur;
-    prev.className = 'say-prev' + (inp.value.trim() ? ' show' : '') + (inp.value.trim() && !cur ? ' err' : '');
-    prev.innerHTML = cur ? `<span>${esc(describe(cur))}</span>` : `<span class="muted">Try "got $40 cash", "spent 12 on Venmo", "Chase is 842", "moved 50 from cash to Chase"</span>`;
-  });
-  const doIt = async () => {
-    if (!cur) return;
-    const [type, p] = fromSay(cur); const said = inp.value;
-    inp.value = ''; cur = null; prev.className = 'say-prev'; btn.disabled = true;
-    if (DEMO) { try { toast(apply(type, p, said, 'app').say); } catch (e) { toast(e.message); } return; }
-    await St.saved();
-    const rec = await act(type, p, said, 'stack');
-    await reload();
-    toast(rec.status === 'applied' ? (rec.result?.say || 'Saved') : (rec.error || 'That didn\u2019t work'));
-  };
-  btn.onclick = doIt; inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doIt(); });
+  bindSay($('#sayin'), $('#saygo'), $('#sayprev'));
 }
 
 // ---------- activity rows ----------
@@ -396,7 +387,7 @@ const guard = (fn) => (...a) => { if (DEMO) { toast('Sample mode: nothing is sav
 
 function addSheet() {
   const o = (id, icn, b, s) => `<button class="opt" id="${id}"><span class="ic">${icn}</span><span><b>${b}</b><small>${s}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>`;
-  sheet(`<h3>Add or <i>update</i></h3><p class="lede">Or just type it in the Tell Stack box on Home.</p><div class="opt-list">
+  sheet(`<h3>Add or <i>update</i></h3><p class="lede">Or type it as an update, like "got $40 cash".</p><div class="opt-list">
     ${o('a-in', ic.in, 'Money in', 'Got paid, cash gift, sold something')}
     ${o('a-out', ic.out, 'Money out', 'Spent or sent money')}
     ${o('a-bal', ic.pen, 'Update a balance', 'Type what an account shows now')}
@@ -474,8 +465,8 @@ function tradeSheet(f) {
     $$('#tr-side button', sh).forEach((b) => b.onclick = () => { side = b.dataset.s; $$('#tr-side button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
     $$('#tr-b button', sh).forEach((b) => b.onclick = () => { bucket = b.dataset.b; $$('#tr-b button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
     sh.querySelector('#tr-save').onclick = guard(() => {
-      const r = apply('stack.log_trade', { symbol: sh.querySelector('#tr-sym').value.trim(), side, quantity: num(sh.querySelector('#tr-q').value), price: num(sh.querySelector('#tr-p').value), date: sh.querySelector('#tr-d').value, bucket, account: f.name });
-      closeSheet(); toast(r.say.split('.')[0]);
+      doAction('stack.log_trade', { symbol: sh.querySelector('#tr-sym').value.trim(), side, quantity: num(sh.querySelector('#tr-q').value), price: num(sh.querySelector('#tr-p').value), date: sh.querySelector('#tr-d').value, bucket, account: f.name })
+        .then((r) => { if (r.ok) closeSheet(); toast(r.ok ? r.say.split('.')[0] : r.say); });
     });
   });
 }
@@ -659,6 +650,204 @@ function switchSheet() {
     <a href="${HIDEAWAY.avenue}"><span class="ic" style="background:#e9c77b1f;border:1px solid #e9c77b55;display:grid;place-items:center;color:#e9c77b;font:500 17px var(--serif)">A</span><span><b>The Avenue</b><small>All your apps</small></span></a></div>`);
 }
 
+// ---------- one way to change things: Stack's shared actions ----------
+async function doAction(type, payload, said = null) {
+  try {
+    if (DEMO) { const r = await kitApply(memStore(), { type, payload, said, source: 'stack' }); render(); return { ok: true, say: r.say || 'Done' }; }
+    await St.saved();
+    const rec = await act(type, payload, said, 'stack');
+    await reload();
+    return rec.status === 'applied' ? { ok: true, say: rec.result?.say || 'Done' } : { ok: false, say: rec.error || 'That didn\u2019t work' };
+  } catch (e) { return { ok: false, say: e.message }; }
+}
+const ctxNames = () => ({ wish: S.d.wishlist.filter((w) => w.status !== 'bought').map((w) => w.name), sell: S.d.sell.filter((x) => x.status !== 'sold').map((x) => x.name) });
+const HINT = 'Try "got $40 cash", "Chase is 842", "add AirPods Max to my wishlist for 549", "sold my PS5 for 250"';
+
+// Typed update -> change. Every update is kept as a little conversation.
+async function sendUpdate(text) {
+  const t = String(text || '').trim(); if (!t) return null;
+  const a = parseSay(t, ctxNames());
+  let reply, ok = false;
+  if (!a) reply = 'I didn\u2019t catch a change in that. ' + HINT + '.';
+  else { const [type, p] = fromSay(a); const r = await doAction(type, p, t); reply = r.say; ok = r.ok; }
+  const rec = { id: St.uid(), text: t, reply, ok, at: new Date().toISOString() };
+  if (DEMO) S.d.updates.push(rec); else { await store.put('stack.updates', rec); S.d.updates.push(rec); }
+  return rec;
+}
+function bindSay(inp, btn, prev, after) {
+  if (!inp) return;
+  const show = () => {
+    const a = parseSay(inp.value, ctxNames());
+    btn.disabled = !inp.value.trim();
+    if (!prev) return;
+    prev.className = 'say-prev' + (inp.value.trim() ? ' show' : '') + (inp.value.trim() && !a ? ' err' : '');
+    prev.innerHTML = a ? `<span>${esc(describe(a))}</span>` : `<span class="muted">${esc(HINT)}</span>`;
+  };
+  inp.addEventListener('input', show);
+  const go = async () => { const v = inp.value; if (!v.trim()) return; inp.value = ''; show(); const r = await sendUpdate(v); if (r) { after ? after(r) : toast(r.reply); } };
+  btn.onclick = go; inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+}
+
+// ---------- UPDATES (chat-style log) ----------
+function updatesHTML() {
+  const ups = S.d.updates.slice().sort((a, b) => (a.at > b.at ? 1 : -1)).slice(-80);
+  const day = (iso) => new Date(iso).toDateString();
+  let last = '';
+  const bubbles = ups.map((u) => { const d = day(u.at); const h = d !== last ? `<div class="u-day">${d === new Date().toDateString() ? 'Today' : fdate(new Date(u.at).getTime())}</div>` : ''; last = d;
+    return `${h}<div class="u-me">${esc(u.text)}</div><div class="u-bot ${u.ok ? '' : 'miss'}"><span class="u-av">${LOGO}</span><span>${esc(u.reply)}</span></div>`; }).join('');
+  return `<div class="updates">${topbar('Updates', `<button class="icon-btn" data-add aria-label="More ways to add">${ic.plus}</button>`)}
+    <div class="u-log" id="ulog">${bubbles || `<div class="u-bot"><span class="u-av">${LOGO}</span><span>Tell me what changed and I'll update your numbers. Money in or out, a balance, something for your wishlist, or something you sold.</span></div>`}</div>
+    <div class="u-chips">${['got $40 cash', 'Chase is ', 'add  to my wishlist for ', 'sold my  for '].map((c) => `<button class="chip" data-chip="${esc(c)}">${esc(c.replace(/ {2}/g, ' … ').replace(/ $/, ' …'))}</button>`).join('')}</div>
+    <div class="u-bar"><div class="say">${ic.say}<input id="uin" placeholder="Type an update" autocomplete="off" enterkeyhint="send"><button class="btn sm primary" id="ugo" disabled aria-label="Send">${ic.send}</button></div><div class="say-prev" id="uprev"></div></div></div>`;
+}
+function updatesMount() {
+  const log = $('#ulog'); const scroll = () => { window.scrollTo({ top: document.body.scrollHeight }); log.scrollTop = log.scrollHeight; };
+  setTimeout(scroll, 30);
+  const inp = $('#uin');
+  bindSay(inp, $('#ugo'), $('#uprev'), () => { render(); setTimeout(() => { scroll(); $('#uin')?.focus(); }, 40); });
+  $$('[data-chip]').forEach((b) => b.onclick = () => { const c = b.dataset.chip; inp.value = c.replace(/ {2}/, ' '); inp.focus(); const i = c.indexOf('  '); const pos = i >= 0 ? i + 1 : inp.value.length; inp.setSelectionRange(pos, pos); inp.dispatchEvent(new Event('input')); });
+}
+
+// ---------- LISTS: wishlist + purge ----------
+let listTab = 'wish';
+const spendable = () => S.d.accounts.filter((a) => !a.archived && a.counts && ['bank', 'wallet', 'cash'].includes(a.kind)).reduce((s, a) => s + Math.max(0, M.accountValue(a, S.d)), 0);
+const PRI = { high: ['High', 'bad'], medium: ['Medium', 'warn'], low: ['Low', 'muted'] };
+const thumb = (x, icn) => x.photo ? `<span class="thumb" style="background-image:url('${x.photo.replace(/'/g, '')}')"></span>` : `<span class="thumb ph">${esc((x.name || '?').slice(0, 1).toUpperCase())}</span>`;
+function listsHTML() {
+  const cash = spendable();
+  const wants = S.d.wishlist.filter((w) => w.status !== 'bought').sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.priority] - { high: 0, medium: 1, low: 2 }[b.priority]) || ((a.price ?? 1e12) - (b.price ?? 1e12)));
+  const bought = S.d.wishlist.filter((w) => w.status === 'bought').sort((a, b) => (a.bought_at < b.bought_at ? 1 : -1));
+  const wTotal = wants.reduce((s, w) => s + (w.price || 0), 0);
+  const items = S.d.sell.filter((x) => x.status !== 'sold').sort((a, b) => (b.value || 0) - (a.value || 0));
+  const active = items.filter((x) => x.status !== 'donated' && x.status !== 'kept');
+  const sold = S.d.sell.filter((x) => x.status === 'sold').sort((a, b) => (a.sold_at < b.sold_at ? 1 : -1));
+  const expect = active.reduce((s, x) => s + (x.value || 0), 0), made = sold.reduce((s, x) => s + (x.sold_price || 0), 0);
+  const head = listTab === 'wish'
+    ? `<section class="hero"><div class="kicker">Wishlist total</div><div class="big">${bigMoney(wTotal)}</div>
+       <div class="delta-row"><span class="when">${wants.length} thing${wants.length === 1 ? '' : 's'} · ${cash > 0 && wTotal ? `${Math.round((wTotal / cash) * 100)}% of the ${fmt(cash, { cents: false })} you have in cash and banks` : 'add balances to compare with your cash'}</span></div>
+       ${wTotal && cash ? `<div class="bar wide"><i style="width:${Math.min(100, (cash / wTotal) * 100).toFixed(1)}%;background:var(--accent)"></i></div><div class="note">${cash >= wTotal ? 'You could cover the whole list today.' : `${fmt(wTotal - cash)} more covers everything.`}</div>` : ''}</section>`
+    : `<section class="hero"><div class="kicker">Could bring in</div><div class="big">${bigMoney(expect)}</div>
+       <div class="delta-row"><span class="when">${active.length} thing${active.length === 1 ? '' : 's'} to get rid of${made ? ` · <span class="up amt">${fmt(made)}</span> made from sales so far` : ''}</span></div></section>`;
+  const wishCard = (w) => { const can = w.price && cash >= w.price; const [pl, pc] = PRI[w.priority] || PRI.medium;
+    return `<div class="li-card" data-wedit="${w.id}">${thumb(w)}<div class="mid"><div class="nm">${esc(w.name)}</div>
+      <div class="sub"><span class="pri ${pc}">${pl}</span>${w.target_date ? ` · by ${fdate(new Date(w.target_date + 'T12:00').getTime())}` : ''}${w.price && cash ? ` · ${can ? '<span class="up">you can cover it</span>' : `${Math.round((w.price / cash) * 100)}% of your cash`}` : ''}</div>
+      <div class="li-acts"><button class="btn sm primary" data-buy="${w.id}">${ic.bag}Buy</button><button class="btn sm ghost" data-wrm="${w.id}">Remove</button>${w.url ? `<a class="btn sm ghost" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">${ic.link}</a>` : ''}</div></div>
+      <div class="rt"><div class="val">${w.price != null ? amt(w.price) : '<span class="faint">No price</span>'}</div></div></div>`; };
+  const sellCard = (x) => `<div class="li-card ${x.status === 'donated' || x.status === 'kept' ? 'dim' : ''}" data-sedit="${x.id}">${thumb(x)}<div class="mid"><div class="nm">${esc(x.name)}</div>
+      <div class="sub">${({ deciding: 'Not listed yet', listed: 'Listed' + (x.where ? ' on ' + esc(x.where) : ''), donated: 'Donated', kept: 'Keeping it' })[x.status] || ''}</div>
+      <div class="li-acts">${x.status === 'donated' || x.status === 'kept' ? '' : `<button class="btn sm primary" data-sold="${x.id}">${ic.tag}Sold</button>`}<button class="btn sm ghost" data-sdel="${x.id}">Delete</button></div></div>
+      <div class="rt"><div class="val">${x.value != null ? amt(x.value) : '<span class="faint">No value</span>'}</div><div class="chg flatc">${x.value != null ? 'est.' : ''}</div></div></div>`;
+  return `<div>${topbar('Lists')}
+    <div class="seg" id="ltab" style="margin:4px 0 6px"><button data-lt="wish" class="${listTab === 'wish' ? 'on' : ''}">Wishlist</button><button data-lt="sell" class="${listTab === 'sell' ? 'on' : ''}">Purge</button></div>
+    <div class="grid two" style="margin-top:8px">
+      <div>${head}<button class="btn primary" id="ladd" style="margin-top:14px">${ic.plus}${listTab === 'wish' ? 'Add to wishlist' : 'Add something to get rid of'}</button></div>
+      <section class="card sec">
+        ${listTab === 'wish'
+          ? `<div class="rows">${wants.map(wishCard).join('') || `<div class="empty"><div class="ill">${ic.bag}</div>Things you want to buy go here, with what they cost next to your cash.<br>Type "add AirPods Max to my wishlist for 549" in Updates, or tap Add.</div>`}</div>
+             ${bought.length ? `<div class="sec-h" style="margin-top:16px"><span class="kicker">Bought</span></div><div class="rows">${bought.slice(0, 20).map((w) => `<div class="li-card dim">${thumb(w)}<div class="mid"><div class="nm">${esc(w.name)}</div><div class="sub">Bought ${w.bought_at ? fdate(new Date(w.bought_at).getTime()) : ''}</div></div><div class="rt"><div class="val">${w.bought_price != null ? amt(w.bought_price) : ''}</div></div></div>`).join('')}</div>` : ''}`
+          : `<div class="rows">${items.map(sellCard).join('') || `<div class="empty"><div class="ill">${ic.tag}</div>Things you want to sell or give away go here.<br>Type "get rid of my old PS5, worth 250" in Updates, or tap Add.</div>`}</div>
+             ${sold.length ? `<div class="sec-h" style="margin-top:16px"><span class="kicker">Sold</span><span class="num up amt" style="font-size:13px">${fmt(made)}</span></div><div class="rows">${sold.slice(0, 20).map((x) => `<div class="li-card dim">${thumb(x)}<div class="mid"><div class="nm">${esc(x.name)}</div><div class="sub">Sold ${x.sold_at ? fdate(new Date(x.sold_at).getTime()) : ''}</div></div><div class="rt"><div class="val up">${amt(x.sold_price || 0)}</div></div></div>`).join('')}</div>` : ''}`}
+      </section>
+    </div></div>`;
+}
+function listsMount() {
+  $$('[data-lt]').forEach((b) => b.onclick = () => { listTab = b.dataset.lt; render(); });
+  $('#ladd').onclick = () => (listTab === 'wish' ? wishSheet() : sellSheet());
+  const stop = (e) => e.stopPropagation();
+  $$('[data-buy]').forEach((b) => b.onclick = (e) => { stop(e); buySheet(S.d.wishlist.find((w) => w.id === b.dataset.buy)); });
+  $$('[data-wrm]').forEach((b) => b.onclick = async (e) => { stop(e); const w = S.d.wishlist.find((x) => x.id === b.dataset.wrm); if (!confirm(`Take ${w.name} off your wishlist?`)) return; toast((await doAction('stack.wish_remove', { id: w.id })).say); });
+  $$('[data-sold]').forEach((b) => b.onclick = (e) => { stop(e); soldSheet(S.d.sell.find((x) => x.id === b.dataset.sold)); });
+  $$('[data-sdel]').forEach((b) => b.onclick = async (e) => { stop(e); const x = S.d.sell.find((y) => y.id === b.dataset.sdel); if (!confirm(`Delete ${x.name} from this list?`)) return; await removeRec('stack.sell', x.id); toast('Deleted'); });
+  $$('.li-card a').forEach((a) => a.addEventListener('click', stop));
+  $$('[data-wedit]').forEach((c) => c.onclick = () => wishSheet(S.d.wishlist.find((w) => w.id === c.dataset.wedit)));
+  $$('[data-sedit]').forEach((c) => c.onclick = () => sellSheet(S.d.sell.find((x) => x.id === c.dataset.sedit)));
+}
+async function removeRec(col, id) { if (DEMO) { const k = col === 'stack.sell' ? 'sell' : 'wishlist'; S.d[k] = S.d[k].filter((x) => x.id !== id); render(); return; } await St.saved(); await store.del(col, id); await reload(); }
+async function putRec(col, rec) { if (DEMO) { await memStore().put(col, rec); render(); return; } await St.saved(); await store.put(col, rec); await reload(); }
+
+// shrink a photo to a small square-ish webp so it syncs cheaply
+function shrink(file, max = 360) {
+  return new Promise((res, rej) => { const img = new Image(); img.onload = () => { const k = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); res(c.toDataURL('image/webp', 0.78)); }; img.onerror = rej; img.src = URL.createObjectURL(file); });
+}
+function photoField(cur) {
+  return `<label class="photo-pick" id="ph">${cur ? `<span class="thumb lg" style="background-image:url('${cur.replace(/'/g, '')}')"></span>` : `<span class="thumb lg ph">${ic.camera}</span>`}<span><b>${cur ? 'Change photo' : 'Add a photo'}</b><small>Optional</small></span><input type="file" accept="image/*" hidden id="ph-in"></label>`;
+}
+function bindPhoto(sh, holder) { sh.querySelector('#ph-in').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; holder.photo = await shrink(f); sh.querySelector('#ph .thumb').outerHTML = `<span class="thumb lg" style="background-image:url('${holder.photo}')"></span>`; }; }
+
+function wishSheet(w = null) {
+  const hold = { photo: w?.photo || null };
+  sheet(`<h3>${w ? esc(w.name) : 'Add to your <i>wishlist</i>'}</h3><div class="form">
+    <label class="field"><span>What is it</span><input class="input" id="w-n" value="${esc(w?.name || '')}" placeholder="AirPods Max" autofocus></label>
+    <div class="two"><label class="field"><span>Price</span><div class="moneyin"><input class="input" id="w-p" inputmode="decimal" value="${w?.price ?? ''}" placeholder="549"></div></label>
+    <label class="field"><span>Want it by</span><input class="input" id="w-d" type="date" value="${w?.target_date || ''}"></label></div>
+    <div class="field"><span>How much you want it</span><div class="seg" id="w-pr">${['high', 'medium', 'low'].map((k) => `<button data-p="${k}" class="${(w?.priority || 'medium') === k ? 'on' : ''}">${PRI[k][0]}</button>`).join('')}</div></div>
+    <label class="field"><span>Link</span><input class="input" id="w-u" value="${esc(w?.url || '')}" placeholder="https://…" inputmode="url"></label>
+    ${photoField(hold.photo)}
+  </div><div class="actions">${w ? `<button class="btn" id="w-rm">Remove</button>` : ''}<button class="btn primary" id="w-s">Save</button></div>`, (sh) => {
+    let pri = w?.priority || 'medium';
+    $$('#w-pr button', sh).forEach((b) => b.onclick = () => { pri = b.dataset.p; $$('#w-pr button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
+    bindPhoto(sh, hold);
+    sh.querySelector('#w-s').onclick = async () => {
+      const name = sh.querySelector('#w-n').value.trim(); if (!name) return toast('Give it a name');
+      const url = sh.querySelector('#w-u').value.trim();
+      if (url && !/^https:\/\//.test(url)) return toast('Links start with https://');
+      const rec = { ...(w || { status: 'wanted', created_at: new Date().toISOString(), source: 'manual' }), name, price: num(sh.querySelector('#w-p').value), target_date: sh.querySelector('#w-d').value || null, priority: pri, url: url || null, photo: hold.photo };
+      await putRec('stack.wishlist', rec); closeSheet(); toast(w ? 'Saved' : `Added ${name} to your wishlist`);
+    };
+    sh.querySelector('#w-rm')?.addEventListener('click', async () => { if (!confirm(`Take ${w.name} off your wishlist?`)) return; await removeRec('stack.wishlist', w.id); closeSheet(); });
+  });
+}
+function buySheet(w) {
+  const cash = S.d.accounts.find((a) => a.provider === 'cash' && !a.archived);
+  sheet(`<h3>Bought <i>${esc(w.name)}</i>?</h3><p class="lede">It moves to your bought list. Stack can take what you paid out of an account too.</p><div class="form">
+    <div class="moneyin huge"><input class="input big-in" id="b-p" inputmode="decimal" value="${w.price ?? ''}" placeholder="0.00"></div>
+    <label class="field"><span>Paid from</span><select class="input" id="b-a"><option value="">Don't change any account</option>${acctOptions(cash?.id, (a) => ['bank', 'wallet', 'cash', 'other'].includes(a.kind))}</select></label>
+    <div class="note" id="b-warn"></div>
+  </div><div class="actions"><button class="btn primary" id="b-go">Mark as bought</button></div>`, (sh) => {
+    const warn = () => { const id = sh.querySelector('#b-a').value; const p = num(sh.querySelector('#b-p').value) || 0; const bal = id ? M.accountValue(St.acct(id), S.d) : null;
+      sh.querySelector('#b-warn').textContent = bal != null && p > bal ? `${St.acct(id).name} only shows ${fmt(bal)}, so it would go below zero.` : ''; };
+    sh.querySelector('#b-a').onchange = warn; sh.querySelector('#b-p').oninput = warn; warn();
+    sh.querySelector('#b-go').onclick = async () => {
+      const acc = sh.querySelector('#b-a').value; const a = acc ? St.acct(acc) : null;
+      const r = await doAction('stack.wish_bought', { id: w.id, price: num(sh.querySelector('#b-p').value), account: a ? a.name : undefined });
+      closeSheet(); toast(r.say);
+    };
+  });
+}
+function sellSheet(x = null) {
+  const hold = { photo: x?.photo || null };
+  const st = [['deciding', 'Not listed'], ['listed', 'Listed'], ['donated', 'Donated'], ['kept', 'Keeping it']];
+  sheet(`<h3>${x ? esc(x.name) : 'Something to <i>get rid of</i>'}</h3><div class="form">
+    <label class="field"><span>What is it</span><input class="input" id="s-n" value="${esc(x?.name || '')}" placeholder="PS5" autofocus></label>
+    <div class="two"><label class="field"><span>Could sell for</span><div class="moneyin"><input class="input" id="s-v" inputmode="decimal" value="${x?.value ?? ''}" placeholder="250"></div></label>
+    <label class="field"><span>Where</span><input class="input" id="s-w" value="${esc(x?.where || '')}" placeholder="Facebook, eBay…"></label></div>
+    ${x ? `<label class="field"><span>Status</span><select class="input" id="s-st">${st.map(([k, l]) => `<option value="${k}" ${x.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
+    ${photoField(hold.photo)}
+  </div><div class="actions">${x ? `<button class="btn" id="s-del">Delete</button>` : ''}<button class="btn primary" id="s-s">Save</button></div>`, (sh) => {
+    bindPhoto(sh, hold);
+    sh.querySelector('#s-s').onclick = async () => {
+      const name = sh.querySelector('#s-n').value.trim(); if (!name) return toast('Give it a name');
+      const rec = { ...(x || { status: 'deciding', created_at: new Date().toISOString(), source: 'manual' }), name, value: num(sh.querySelector('#s-v').value), where: sh.querySelector('#s-w').value.trim() || null, photo: hold.photo };
+      if (x) rec.status = sh.querySelector('#s-st').value;
+      await putRec('stack.sell', rec); closeSheet(); toast(x ? 'Saved' : `Added ${name}`);
+    };
+    sh.querySelector('#s-del')?.addEventListener('click', async () => { if (!confirm(`Delete ${x.name} from this list?`)) return; await removeRec('stack.sell', x.id); closeSheet(); });
+  });
+}
+function soldSheet(x) {
+  const cash = S.d.accounts.find((a) => a.provider === 'cash' && !a.archived);
+  sheet(`<h3>Sold <i>${esc(x.name)}</i></h3><p class="lede">What did you get for it? Stack adds the money to the account you pick.</p><div class="form">
+    <div class="moneyin huge"><input class="input big-in" id="sd-p" inputmode="decimal" value="${x.value ?? ''}" placeholder="0.00" autofocus></div>
+    <label class="field"><span>Money went to</span><select class="input" id="sd-a">${acctOptions(cash?.id, (a) => ['bank', 'wallet', 'cash', 'other'].includes(a.kind))}</select></label>
+  </div><div class="actions"><button class="btn primary" id="sd-go">Mark as sold</button></div>`, (sh) => {
+    sh.querySelector('#sd-go').onclick = async () => {
+      const p = num(sh.querySelector('#sd-p').value); if (!p) return toast('Type what you sold it for');
+      const r = await doAction('stack.sold', { id: x.id, price: p, account: St.acct(sh.querySelector('#sd-a').value).name });
+      closeSheet(); toast(r.say);
+    };
+  });
+}
+
 // ---------- toast ----------
 function toast(msg, ms = 2600) {
   let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
@@ -682,14 +871,14 @@ async function reload() { await St.load(); render(); }
 // ---------- start ----------
 async function start() {
   if (DEMO) {
-    S.demo = true; S.d = demoData(); range = S.d.settings.range; view = (location.hash.slice(1) || 'home'); if (!NAV.some(([k]) => k === view)) view = 'home';
+    S.demo = true; S.d = demoData(); range = S.d.settings.range; view = (location.hash.slice(1) || 'home'); if (!VIEWS.includes(view)) view = 'home';
     shell(); render(); St.on(() => render()); return;
   }
   const back = await google.handleRedirect().catch(() => null);
   await unlock({ title: 'Stack', line: 'Your net worth, on this device.', icon: 'icons/icon-192.png', onReset: async () => store.wipe() });
   await St.load();
   range = S.d.settings.range || '1M';
-  view = location.hash.slice(1) || 'home'; if (!NAV.some(([k]) => k === view)) view = 'home';
+  view = location.hash.slice(1) || 'home'; if (!VIEWS.includes(view)) view = 'home';
   shell(); render();
   let t = null;
   St.on(() => { clearTimeout(t); t = setTimeout(render, 30); });
@@ -698,6 +887,7 @@ async function start() {
     if ((remote || !S.flushing) && [...cols].some((c) => c.startsWith('stack.'))) { await St.saved(); await reload(); }
   });
   sync.auto(['stack']);
+  inbox.auto();   // Claude can add updates from the main chat through the Hideaway inbox file in Drive
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { runInbox(); St.saved().then(reload); } });
   sync.onState(() => { if (view === 'accounts') render(); });
   if (!back) google.renewIfNeeded('drive');

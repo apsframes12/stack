@@ -42,5 +42,22 @@ export function demoData() {
   const bell = { at: new Date().toISOString(), equity: 100842.17, last_equity: 100611.4, cash: 81203.5,
     positions: [{ symbol: 'SPY', qty: 20, price: 598.2, value: 11964, cost: 11880, pl: 84, plpc: 0.007, today: 0.004 }, { symbol: 'MSFT', qty: 18, price: 426.4, value: 7675.2, cost: 7740, pl: -64.8, plpc: -0.008, today: -0.002 }],
     history: Array.from({ length: 60 }, (_, i) => [now - (60 - i) * DAY, 100000 + i * 14 + Math.sin(i / 4) * 160]) };
-  return { accounts, balances, transactions, holdings, trades, prices, bell, settings: { range: '3M', hide: false }, keys: {} };
+  const wishlist = [
+    { id: id(), name: 'AirPods Max', price: 549, priority: 'high', target_date: null, status: 'wanted', url: null },
+    { id: id(), name: 'Fujifilm XF 35mm f/1.4 lens', price: 599, priority: 'medium', target_date: '2027-03-01', status: 'wanted', url: null },
+    { id: id(), name: 'Nike Dunk Low', price: 115, priority: 'low', status: 'wanted', url: null },
+    { id: id(), name: 'Desk lamp', price: 39, priority: 'low', status: 'bought', bought_at: iso(9), bought_price: 36 },
+  ];
+  const sell = [
+    { id: id(), name: 'PS5 with two controllers', value: 300, where: 'Facebook Marketplace', status: 'listed' },
+    { id: id(), name: 'Old iPad (9th gen)', value: 140, status: 'deciding' },
+    { id: id(), name: 'Bag of old hoodies', value: null, status: 'donated' },
+    { id: id(), name: 'Jordan 1 Mids', value: 90, status: 'sold', sold_price: 85, sold_at: iso(4) },
+  ];
+  const updates = [
+    { id: id(), text: 'got $50 from grandma', reply: 'Added $50.00 to Cash on hand. Cash on hand is now $250.00.', ok: true, at: iso(7, 18) },
+    { id: id(), text: 'sold my jordans for 85', reply: 'Sold Jordan 1 Mids for $85.00. Added it to Cash on hand, now $335.00.', ok: true, at: iso(4, 15) },
+    { id: id(), text: 'add AirPods Max to my wishlist for 549', reply: 'Added AirPods Max ($549.00) to your wishlist.', ok: true, at: iso(2, 20) },
+  ];
+  return { accounts, balances, transactions, holdings, trades, prices, bell, wishlist, sell, updates, settings: { range: '3M', hide: false }, keys: {} };
 }

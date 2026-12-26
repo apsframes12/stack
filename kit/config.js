@@ -1,4 +1,4 @@
-// The Hideaway — shared settings for all four apps (Docket, Fit Check, Jarvis, Stack).
+// The Hideaway — shared settings for the Hideaway apps (Docket, Fit Check, Stack). Jarvis was scrapped Dec 26.
 // Nothing secret lives here. A Google OAuth client ID is public by design (Google says so);
 // it only works from the addresses Avy lists in his own Google Cloud project.
 export const HIDEAWAY = {
@@ -13,6 +13,5 @@ export const HIDEAWAY = {
 export const APPS = [
   { id: 'docket',   name: 'Docket',    tag: 'Calendar and tasks',   url: 'https://apsframes12.github.io/docket/',    color: '#6f8cff' },
   { id: 'fitcheck', name: 'Fit Check', tag: 'Closet and outfits',   url: 'https://apsframes12.github.io/fit-check/', color: '#ff8a5b' },
-  { id: 'jarvis',   name: 'Jarvis',    tag: 'Your assistant',       url: 'https://apsframes12.github.io/jarvis/',    color: '#4cc9ff' },
   { id: 'stack',    name: 'Stack',     tag: 'Net worth',            url: 'https://apsframes12.github.io/stack/',     color: '#3ddc97' },
 ];

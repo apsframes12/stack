@@ -5,7 +5,8 @@
 import { HIDEAWAY } from './config.js';
 
 export const SCOPES = {
-  drive: ['openid', 'email', 'https://www.googleapis.com/auth/drive.appdata'],
+  // drive.readonly lets the apps read the Claude inbox file (hideaway-inbox.json) in Avy's Drive; they never write outside app-data.
+  drive: ['openid', 'email', 'https://www.googleapis.com/auth/drive.appdata', 'https://www.googleapis.com/auth/drive.readonly'],
   classroom: ['openid', 'email',
     'https://www.googleapis.com/auth/classroom.courses.readonly',
     'https://www.googleapis.com/auth/classroom.coursework.me.readonly',
