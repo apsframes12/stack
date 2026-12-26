@@ -36,8 +36,10 @@ export function accountValue(acct, d, at = Date.now(), live = true) {
   }
   if (acct.kind === 'brokerage') {
     const hs = d.holdings.filter((h) => h.account_id === acct.id && +h.quantity !== 0);
-    if (live && now && hs.length) return hs.reduce((s, h) => s + holdingValue(h, d.prices), 0);
     const cp = lastCheckpoint(d.balances, acct.id, at);
+    // a snap from the phone is the account's real total, so it wins over older imported holdings
+    const held = hs.reduce((m, h) => Math.max(m, t(h.updated_at || h.created_at || 0) || 0), 0);
+    if (live && now && hs.length && !(cp && cp.source === 'snap' && t(cp.at) > held)) return hs.reduce((s, h) => s + holdingValue(h, d.prices), 0);
     if (cp) return +cp.balance;
     return hs.length && now ? hs.reduce((s, h) => s + holdingValue(h, d.prices), 0) : 0;
   }

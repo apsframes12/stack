@@ -31,3 +31,14 @@ Put a record in `hideaway.actions` with `target: 'stack'`, `status: 'pending'`, 
 ## Files
 `index.html`, `css/stack.css`, `js/` (app, model = money math, store, actions, say = sentence parser, importers, charts, demo),
 `kit/` (shared Hideaway kit, copied from the Docket thread), `sw.js` (offline shell), `icons/`.
+
+## Snap updates from your phone
+
+Stack takes balances handed in by link, reads them once, saves them on the device and cleans the link:
+
+- `?snap=venmo:123.45` or several at once: `?snap=venmo:123.45,cashapp:$1,040.20`
+- `?acct=chase&bal=842.10`
+
+Known names: venmo, cashapp, chase, fidelity, cash. Anything else, or a number Stack can't read, is skipped and noted in Updates. A Fidelity snap is the account's total and wins over older imported holdings. Alpaca stays on its live link.
+
+An iPhone Shortcut per app does the reading on the phone (no email, nothing leaves the device but the link to Stack): Open App, Wait, Take Screenshot, Extract Text from Image, Match Text `\$[\d,]+\.\d{2}`, Get Item from List, then Open URLs with `https://apsframes12.github.io/stack/?snap=<name>:<number>`. The screenshot is never saved to Photos.

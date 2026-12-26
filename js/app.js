@@ -925,6 +925,50 @@ async function runInbox() {
 async function reload() { await St.load(); render(); }
 
 // ---------- start ----------
+
+// Snap: a Shortcut on the phone reads a balance off the bank app's screen and opens Stack with it,
+// like ?snap=venmo:123.45 (several: ?snap=venmo:12.30,cashapp:40). Read once, then the link is cleaned.
+const SNAP_NAMES = { venmo: 'venmo', cashapp: 'cashapp', cash: 'cash', chase: 'chase', fidelity: 'fidelity' };
+function parseMoney(v) {
+  let x = String(v || '').trim().replace(/[\s$,]/g, ''); let neg = false;
+  if (/^\(.*\)$/.test(x)) { neg = true; x = x.slice(1, -1); }
+  if (x.startsWith('-')) { neg = true; x = x.slice(1); }
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(x)) return null;
+  const n = +x; return Number.isFinite(n) ? (neg ? -n : n) : null;
+}
+function readSnap() {
+  const q = new URLSearchParams(location.search); const raw = [];
+  if (q.get('snap')) raw.push(...q.get('snap').split(/[;,](?=\s*[a-z])/i));
+  if (q.get('acct') && q.get('bal')) raw.push(q.get('acct') + ':' + q.get('bal'));
+  if (['snap', 'acct', 'bal'].some((k) => q.has(k))) {
+    ['snap', 'acct', 'bal'].forEach((k) => q.delete(k));
+    history.replaceState(null, '', location.pathname + (q.toString() ? '?' + q : '') + location.hash);
+  }
+  const out = [];
+  for (const r of raw.slice(0, 8)) {
+    const i = r.indexOf(':'); if (i < 1) continue;
+    const who = SNAP_NAMES[r.slice(0, i).toLowerCase().replace(/[^a-z]/g, '')];
+    out.push({ who, num: parseMoney(r.slice(i + 1)) });
+  }
+  return out;
+}
+const SNAP = DEMO ? [] : readSnap();
+async function applySnap() {
+  if (!SNAP.length) return;
+  const done = [], bad = [];
+  for (const { who, num } of SNAP) {
+    const a = who && S.d.accounts.find((x) => x.provider === who && !x.archived);
+    if (!a || num == null || St.liveFor(a)) { bad.push(who || 'an unknown account'); continue; }
+    St.setBalance(a.id, num, { source: 'snap', note: 'From your phone' });
+    done.push(`${a.name} ${fmt(num)}`);
+  }
+  const text = done.length ? `Snap from your phone: ${done.join(', ')}` : 'Snap from your phone';
+  const reply = (done.length ? `Updated ${done.join(', ')}.` : 'Nothing updated.') + (bad.length ? ` Skipped ${bad.length === 1 ? 'one number' : bad.length + ' numbers'} Stack couldn't read.` : '');
+  const rec = { id: St.uid(), text, reply, ok: done.length > 0, at: new Date().toISOString(), source: 'snap' };
+  await store.put('stack.updates', rec); S.d.updates.push(rec);
+  render(); toast(reply);
+}
+
 async function start() {
   if (DEMO) {
     S.demo = true; S.d = demoData(); range = S.d.settings.range; view = (location.hash.slice(1) || 'home'); if (!VIEWS.includes(view)) view = 'home';
@@ -936,6 +980,7 @@ async function start() {
   range = S.d.settings.range || '1M';
   view = location.hash.slice(1) || 'home'; if (!VIEWS.includes(view)) view = 'home';
   shell(); render();
+  applySnap().catch(() => toast('That snap could not be saved.'));
   let t = null;
   St.on(() => { clearTimeout(t); t = setTimeout(render, 30); });
   store.on(async (cols, remote) => {
