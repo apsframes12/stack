@@ -1,0 +1,705 @@
+// Stack — the app. Home (net worth), Invest (Fidelity + swing trades + Bell), Activity, Accounts.
+import { unlock, lockNow, isUnlocked } from '../kit/lock.js';
+import { store, sync } from '../kit/store.js';
+import { google } from '../kit/google.js';
+import { APPS, HIDEAWAY } from '../kit/config.js';
+import * as M from './model.js';
+import * as St from './store.js';
+import { S, PROVIDERS } from './store.js';
+import { lineChart, spark, donut } from './charts.js';
+import { parseSay, describe } from './say.js';
+import { apply, fromSay } from './actions.js';
+import { parseCSV, detect, read, LABEL, PROVIDER } from './importers.js';
+import { demoData } from './demo.js';
+
+const DEMO = new URLSearchParams(location.search).has('demo');
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const { fmt, pct } = M;
+
+// ---------- icons (1.75 stroke line icons) ----------
+const I = (d, extra = '') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" ${extra}>${d}</svg>`;
+const ic = {
+  home: I('<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/>'),
+  invest: I('<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>'),
+  activity: I('<path d="M4 6h16M4 12h10M4 18h7"/>'),
+  accounts: I('<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M3 10h18"/><path d="M7 15h3"/>'),
+  plus: I('<path d="M12 5v14M5 12h14"/>'),
+  eye: I('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  eyeoff: I('<path d="M3 3l18 18"/><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.2 6.2A17.3 17.3 0 0 0 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>'),
+  grid: I('<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/>'),
+  up: I('<path d="M7 17 17 7M9 7h8v8"/>'), down: I('<path d="M7 7l10 10M17 9v8H9"/>'),
+  cash: I('<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.6"/><path d="M6 9.5v.01M18 14.5v.01"/>'),
+  bell: I('<path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>'),
+  in: I('<path d="M12 4v12M6 10l6 6 6-6"/><path d="M5 20h14"/>'), out: I('<path d="M12 20V8M6 14l6-6 6 6"/><path d="M5 4h14"/>'),
+  move: I('<path d="M4 8h13l-3-3M20 16H7l3 3"/>'), pen: I('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+  file: I('<path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/><path d="M9 13h6M9 17h4"/>'),
+  trade: I('<path d="M7 4v16M17 4v16"/><rect x="4" y="8" width="6" height="7" rx="1"/><rect x="14" y="6" width="6" height="9" rx="1"/>'),
+  chev: I('<path d="M9 6l6 6-6 6"/>'), x: I('<path d="M6 6l12 12M18 6 6 18"/>'),
+  spark: I('<path d="M4 18c3-1 4-6 8-6s5 4 8 3"/><path d="M4 6h4M16 6h4"/>'),
+  say: I('<path d="M4 5h16v10H9l-5 4z"/>'), lock: I('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
+  cloud: I('<path d="M7 18a4.5 4.5 0 1 1 1-8.9A6 6 0 0 1 19.5 11 3.5 3.5 0 0 1 18 18z"/>'),
+  refresh: I('<path d="M20 11a8 8 0 0 0-14.7-4.3L4 8M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.7 4.3L20 16M20 20v-4h-4"/>'),
+  key: I('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>'), trash: I('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
+};
+const LOGO = `<svg viewBox="0 0 24 24" fill="none"><rect x="5" y="15" width="14" height="3.4" rx="1.2" fill="#3ddc97"/><rect x="6.5" y="10.3" width="11" height="3.4" rx="1.2" fill="#3ddc97" opacity=".72"/><rect x="8" y="5.6" width="8" height="3.4" rx="1.2" fill="#3ddc97" opacity=".45"/></svg>`;
+
+// ---------- money display ----------
+const amt = (n, o) => `<span class="amt">${fmt(n, o)}</span>`;
+const chgCls = (n) => (n > 0.004 ? 'up' : n < -0.004 ? 'down' : 'flatc');
+function bigMoney(n) {
+  const s = fmt(Math.abs(n)); const [w, c] = s.slice(1).split('.');
+  return `${n < 0 ? '<span class="d">−</span>' : ''}<span class="d">$</span><span class="amt">${w}</span><span class="c amt">.${c}</span>`;
+}
+function delta(abs, p, when) {
+  const cls = abs > 0.004 ? 'up' : abs < -0.004 ? 'down' : 'flat';
+  return `<span class="delta ${cls}">${cls === 'up' ? ic.up : cls === 'down' ? ic.down : ''}<span class="amt">${fmt(abs, { sign: true })}</span> · ${pct(p)}</span>${when ? `<span class="when">${when}</span>` : ''}`;
+}
+const since = (d, acct) => { const ts = M.trackStart(d, acct); return new Date(ts).toDateString() === new Date().toDateString() ? 'since today' : 'since ' + fdate(ts); };
+const when = (key, d, acct) => (M.isClipped(key, d, acct) ? since(d, acct) : RANGE_WORD[key]);
+const RANGE_WORD = { '1W': 'past week', '1M': 'past month', '3M': 'past 3 months', YTD: 'this year', '1Y': 'past year', ALL: 'all time' };
+
+function markHTML(a, sm = false) {
+  const p = PROVIDERS[a.provider] || PROVIDERS.other; const col = a.color || p.color;
+  const inner = p.mark === 'cash' ? ic.cash : p.mark === 'bell' ? ic.bell : esc(p.mark === '•' ? (a.name || '?')[0].toUpperCase() : p.mark);
+  return `<span class="mark${sm ? ' sm' : ''}" style="background:color-mix(in srgb, ${col} 16%, #14161a);color:${col};box-shadow:inset 0 0 0 1px color-mix(in srgb, ${col} 34%, transparent)">${inner}</span>`;
+}
+const ago = (iso) => { if (!iso) return ''; const s = (Date.now() - new Date(iso)) / 1e3; if (s < 90) return 'just now'; if (s < 3600) return Math.round(s / 60) + 'm ago'; if (s < 86400) return Math.round(s / 3600) + 'h ago'; const d = Math.round(s / 86400); return d === 1 ? 'yesterday' : d + 'd ago'; };
+const fdate = (ms) => new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: new Date(ms).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined });
+const KIND_WORD = { brokerage: 'Brokerage', bank: 'Bank', wallet: 'Wallet', cash: 'Cash', paper: 'Paper trading', other: 'Account' };
+
+function lastUpdate(a) {
+  const xs = [...S.d.balances.filter((b) => b.account_id === a.id).map((b) => b.at), ...S.d.transactions.filter((t) => t.account_id === a.id).map((t) => t.at)];
+  if (a.kind === 'paper' && S.d.bell?.at) xs.push(S.d.bell.at);
+  return xs.sort().pop();
+}
+const hasAny = (a) => !!lastUpdate(a) || S.d.holdings.some((h) => h.account_id === a.id);
+
+// ---------- shell ----------
+let view = 'home', range = '1M';
+const NAV = [['home', 'Home'], ['invest', 'Invest'], ['activity', 'Activity'], ['accounts', 'Accounts']];
+function shell() {
+  document.body.innerHTML = `
+  ${DEMO ? '<div class="demo-flag">Sample data</div>' : ''}
+  <div class="app">
+    <aside class="side">
+      <a class="brand" href="./">${'<span class="logo">' + LOGO + '</span>'}<b>Stack</b></a>
+      ${NAV.map(([k, l]) => `<button class="nav" data-go="${k}">${ic[k]}${l}</button>`).join('')}
+      <button class="btn primary add" data-add>${ic.plus}Add or update</button>
+      <div class="grow"></div>
+      <button class="nav" data-hide>${ic.eye}<span>Hide amounts</span></button>
+      <button class="nav" data-switch>${ic.grid}The Hideaway</button>
+      <button class="nav" data-lock>${ic.lock}Lock</button>
+    </aside>
+    <main class="main" id="main"></main>
+  </div>
+  <nav class="tabs glass">
+    ${NAV.slice(0, 2).map(([k, l]) => `<button data-go="${k}">${ic[k]}${l}</button>`).join('')}
+    <button class="fab" data-add aria-label="Add or update">${ic.plus}</button>
+    ${NAV.slice(2).map(([k, l]) => `<button data-go="${k}">${ic[k]}${l}</button>`).join('')}
+  </nav>`;
+  document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-go]'); if (g) { go(g.dataset.go); return; }
+    if (e.target.closest('[data-add]')) return addSheet();
+    if (e.target.closest('[data-hide]')) return toggleHide();
+    if (e.target.closest('[data-switch]')) return switchSheet();
+    if (e.target.closest('[data-lock]')) return DEMO ? toast('Sample mode') : lockNow();
+  });
+  document.body.classList.toggle('hide-amt', !!S.d.settings.hide);
+}
+addEventListener('hashchange', () => { const v = location.hash.slice(1); if (S.d && NAV.some(([k]) => k === v) && v !== view) { view = v; render(); } });
+function go(v) { view = v; history.replaceState(null, '', '#' + v); render(); window.scrollTo({ top: 0 }); }
+function toggleHide() { const h = !S.d.settings.hide; if (DEMO) S.d.settings.hide = h; else St.saveSettings({ hide: h }); document.body.classList.toggle('hide-amt', h); render(); }
+function topbar(title, extra = '') {
+  return `<div class="top">${title ? `<h2>${title}</h2>` : `<a class="brand" href="./"><span class="logo">${LOGO}</span><b>Stack</b></a>`}
+    <div class="acts">${extra}<button class="icon-btn" data-hide aria-label="Hide amounts">${S.d.settings.hide ? ic.eyeoff : ic.eye}</button><button class="icon-btn" data-switch aria-label="Hideaway apps">${ic.grid}</button></div></div>`;
+}
+function render() {
+  $$('[data-go]').forEach((b) => b.classList.toggle('on', b.dataset.go === view));
+  const m = $('#main');
+  m.innerHTML = ({ home: homeHTML, invest: investHTML, activity: activityHTML, accounts: accountsHTML })[view]();
+  m.firstElementChild?.classList.add('fade-in');
+  ({ home: homeMount, invest: investMount, activity: activityMount, accounts: accountsMount })[view]?.();
+}
+
+// ---------- HOME ----------
+function homeHTML() {
+  const d = S.d; range = d.settings.range || '1M';
+  const live = d.accounts.filter((a) => !a.archived).sort((a, b) => a.sort - b.sort);
+  const empty = !live.some(hasAny);
+  const pts = M.series(d, range); const ch = M.change(pts);
+  return `<div>
+  ${topbar('')}
+  <div class="home-top">
+    <section class="hero">
+      <div class="kicker">Net worth</div>
+      <div class="big" id="nw">${bigMoney(M.netWorth(d))}</div>
+      <div class="delta-row" id="nwd">${empty ? '<span class="when">Add your balances to start tracking</span>' : delta(ch.abs, ch.pct, when(range, d))}</div>
+      <div class="chartwrap" id="nwchart"></div>
+      <div class="ranges">${Object.keys(M.RANGES).map((k) => `<button data-range="${k}" class="${k === range ? 'on' : ''}">${k}</button>`).join('')}</div>
+    </section>
+    <section class="home-right">
+      ${empty ? '' : monthCard()}
+      <div class="say" id="say">${ic.say}<input id="sayin" placeholder="Tell Stack: got $100 cash" autocomplete="off" enterkeyhint="done"><button class="btn sm primary" id="saygo" disabled>Add</button></div>
+      <div class="say-prev" id="sayprev"></div>
+      ${empty ? setupCard() : ''}
+    </section>
+  </div>
+  <div class="grid two">
+    <section class="card sec">
+      <div class="sec-h"><span class="kicker">Accounts</span><button class="link" data-go="accounts">Manage</button></div>
+      <div class="rows">${live.map((a) => acctRow(a, pts)).join('')}</div>
+    </section>
+    <div class="grid" style="margin:0">
+      <section class="card sec" id="alloc">${allocHTML('acct')}</section>
+      <section class="card sec">
+        <div class="sec-h"><span class="kicker">Recent</span><button class="link" data-go="activity">See all</button></div>
+        <div class="rows">${M.timeline(d, null, 5).map(evRow).join('') || '<div class="empty">Nothing yet. Money in and out shows up here.</div>'}</div>
+      </section>
+    </div>
+  </div></div>`;
+}
+function monthCard() {
+  const f = M.monthFlow(S.d); const max = Math.max(f.inn, f.out, 1);
+  return `<div class="card sec month"><div class="sec-h"><span class="kicker">${f.label} so far</span><span class="num ${chgCls(f.net)} amt" style="font-size:13px;font-weight:600">${fmt(f.net, { sign: true })}</span></div>
+    <div class="flow"><span>In</span><div class="bar"><i style="width:${(f.inn / max * 100).toFixed(1)}%;background:var(--up)"></i></div><b class="amt">${fmt(f.inn)}</b></div>
+    <div class="flow"><span>Out</span><div class="bar"><i style="width:${(f.out / max * 100).toFixed(1)}%;background:var(--down)"></i></div><b class="amt">${fmt(f.out)}</b></div>
+    <div class="note" style="margin-top:8px">Chase, Venmo, Cash App and cash. Moves between your own accounts don't count.</div></div>`;
+}
+function setupCard() {
+  return `<div class="card setup" style="margin-top:14px"><div class="kicker">Start here</div><h3>Stack your <i>money</i>.</h3>
+    <p>Type what's in each account, or bring in a statement from Fidelity, Chase, Venmo or Cash App. Stack keeps it on this device.</p>
+    <div class="btns"><button class="btn primary" id="startbal">Enter balances</button><button class="btn" id="startimp">${ic.file}Import a file</button></div></div>`;
+}
+function acctRow(a) {
+  const v = M.accountValue(a, S.d);
+  const ps = M.series(S.d, range, a); const c = M.change(ps);
+  const lu = lastUpdate(a);
+  const nh = S.d.holdings.filter((h) => h.account_id === a.id && +h.quantity).length;
+  const sub = a.kind === 'paper' ? (S.d.bell ? `Paper money · ${ago(S.d.bell.at)}` : 'Paper money · not connected')
+    : !hasAny(a) ? 'Tap to add a balance' : [KIND_WORD[a.kind], nh ? `${nh} holdings` : '', lu ? ago(lu) : ''].filter(Boolean).join(' · ');
+  return `<button class="row" data-acct="${a.id}">${markHTML(a)}<span class="mid"><span class="nm">${esc(a.name)}${a.kind === 'paper' && !a.counts ? '<span class="tag paper">Not counted</span>' : ''}</span><span class="sub">${esc(sub)}</span></span>
+    ${hasAny(a) && Math.abs(c.abs) > 0.004 ? spark(ps, { color: c.abs >= 0 ? '#3ddc97' : '#ff6b6b' }) : ''}
+    <span class="rt"><div class="val">${amt(v)}</div>${hasAny(a) ? `<div class="chg ${chgCls(c.abs)}">${c.abs ? pct(c.pct) : '—'}</div>` : ''}</span></button>`;
+}
+function allocHTML(mode) {
+  const al = M.allocation(S.d); const parts = mode === 'acct' ? al.byAcct : al.byType;
+  const tot = parts.reduce((s, p) => s + p.value, 0);
+  return `<div class="sec-h"><span class="kicker">Where it sits</span><div class="seg" id="allocseg"><button data-am="acct" class="${mode === 'acct' ? 'on' : ''}">Accounts</button><button data-am="type" class="${mode === 'type' ? 'on' : ''}">Type</button></div></div>
+    ${tot <= 0 ? '<div class="empty">Your mix shows up once you add balances.</div>' : `<div class="alloc">${donut(parts, { center: `<text x="74" y="70" text-anchor="middle" class="donut-k">TOTAL</text><text x="74" y="88" text-anchor="middle" class="donut-c amt">${fmt(tot, { compact: true, cents: false })}</text>` })}
+    <div class="legend">${parts.filter((p) => p.value > 0).sort((a, b) => b.value - a.value).map((p) => `<div class="li"><span class="dot" style="background:${p.color}"></span><span>${esc(p.label)}</span><b>${Math.round((p.value / tot) * 100)}%</b></div>`).join('')}</div></div>`}`;
+}
+function homeMount() {
+  const d = S.d; const pts = M.series(d, range); const ch = M.change(pts);
+  const nw = $('#nw'), nwd = $('#nwd'); const base = nw.innerHTML, based = nwd.innerHTML;
+  lineChart($('#nwchart'), pts, { color: ch.abs < -0.004 ? '#ff6b6b' : '#3ddc97', onScrub: (p) => {
+    if (!p) { nw.innerHTML = base; nwd.innerHTML = based; return; }
+    nw.innerHTML = bigMoney(p[1]); const a = p[1] - pts[0][1];
+    nwd.innerHTML = delta(a, pts[0][1] ? a / Math.abs(pts[0][1]) : 0, fdate(p[0]));
+  } });
+  $$('[data-range]').forEach((b) => b.onclick = () => { range = b.dataset.range; if (DEMO) S.d.settings.range = range; else St.saveSettings({ range }); render(); });
+  $$('[data-acct]').forEach((b) => b.onclick = () => accountSheet(St.acct(b.dataset.acct)));
+  $('#alloc').addEventListener('click', (e) => { const b = e.target.closest('[data-am]'); if (b) $('#alloc').innerHTML = allocHTML(b.dataset.am); });
+  bindEvRows();
+  $('#startbal')?.addEventListener('click', setupSheet);
+  $('#startimp')?.addEventListener('click', () => importSheet());
+  // Tell Stack
+  const inp = $('#sayin'), btn = $('#saygo'), prev = $('#sayprev');
+  let cur = null;
+  inp.addEventListener('input', () => {
+    cur = parseSay(inp.value);
+    btn.disabled = !cur;
+    prev.className = 'say-prev' + (inp.value.trim() ? ' show' : '') + (inp.value.trim() && !cur ? ' err' : '');
+    prev.innerHTML = cur ? `<span>${esc(describe(cur))}</span>` : `<span class="muted">Try "got $40 cash", "spent 12 on Venmo", "Chase is 842", "moved 50 from cash to Chase"</span>`;
+  });
+  const doIt = () => {
+    if (!cur) return;
+    try { const [type, p] = fromSay(cur); const r = apply(type, p, inp.value, 'app'); toast(r.say || 'Saved'); inp.value = ''; cur = null; prev.className = 'say-prev'; btn.disabled = true; }
+    catch (e) { toast(e.message); }
+  };
+  btn.onclick = doIt; inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') doIt(); });
+}
+
+// ---------- activity rows ----------
+function evRow(e) {
+  const a = e.acct || { name: '?', provider: 'other' };
+  const sign = e.type === 'checkpoint' ? '' : e.amount > 0 ? 'pos' : '';
+  const value = e.type === 'checkpoint' ? `<div class="val">${amt(e.amount)}</div><div class="chg flatc">balance</div>` : `<div class="val ${sign}">${amt(e.amount, { sign: true })}</div>`;
+  return `<button class="row ev" data-ev="${e.table}:${e.id}">${markHTML(a, true)}<span class="mid"><span class="nm">${esc(e.title)}${e.source === 'jarvis' ? '<span class="tag j">Jarvis</span>' : ''}</span><span class="sub">${esc(a.name)} · ${fdate(e.at)}</span></span><span class="rt">${value}</span></button>`;
+}
+function bindEvRows(root = document) { $$('[data-ev]', root).forEach((b) => b.onclick = () => eventSheet(...b.dataset.ev.split(':'))); }
+
+// ---------- INVEST ----------
+let investTab = 'long';
+function investHTML() {
+  const d = S.d; const fid = d.accounts.filter((a) => a.kind === 'brokerage' && !a.archived);
+  const f = fid[0];
+  const bell = d.accounts.find((a) => a.kind === 'paper' && !a.archived);
+  if (!f) return `<div>${topbar('Invest')}<div class="card"><div class="empty"><div class="ill">${ic.invest}</div>No brokerage account yet.<div class="btns"><button class="btn primary" id="addfid">Add Fidelity</button></div></div></div></div>`;
+  const hs = M.holdingsFor(d, f.id); const val = M.accountValue(f, d);
+  const gain = hs.reduce((s, h) => s + (h.gain ?? 0), 0), cost = hs.reduce((s, h) => s + (h.cost ?? 0), 0);
+  const day = hs.reduce((s, h) => s + (h.dayAbs ?? 0), 0);
+  const prevVal = val - day;
+  const long = hs.filter((h) => h.bucket !== 'swing'); const swingH = hs.filter((h) => h.bucket === 'swing');
+  const book = M.swingBook(d, f.id);
+  const pricedAt = Object.values(d.prices).map((p) => p.as_of).filter(Boolean).sort().pop();
+  return `<div>
+  ${topbar('Invest', `<button class="icon-btn" id="refresh" aria-label="Refresh prices">${ic.refresh}</button>`)}
+  <div class="home-top">
+    <section class="hero">
+      <div class="kicker">${markHTML(f, true)} ${esc(f.name)}</div>
+      <div class="big">${bigMoney(val)}</div>
+      <div class="delta-row">${day ? delta(day, prevVal ? day / prevVal : 0, 'today') : ''}${cost ? `<span class="delta ${gain >= 0 ? 'up' : 'down'}"><span class="amt">${fmt(gain, { sign: true })}</span> · ${pct(cost ? gain / cost : 0)}</span><span class="when">total gain</span>` : ''}</div>
+      <div class="chartwrap" id="fchart"></div>
+      <div class="ranges">${Object.keys(M.RANGES).map((k) => `<button data-range="${k}" class="${k === range ? 'on' : ''}">${k}</button>`).join('')}</div>
+      <div class="note">${pricedAt ? `Prices ${ago(pricedAt)} · ` : ''}<button class="linkish" id="pricehelp" style="margin:0">${d.keys.finnhubKey || d.keys.alpacaKey ? 'Live prices on' : 'Turn on live prices'}</button></div>
+    </section>
+    <section class="opt-list">
+      <button class="opt" id="impfid"><span class="ic">${ic.file}</span><span><b>Import from Fidelity</b><small>Positions or activity file</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <button class="opt" id="logtr"><span class="ic">${ic.trade}</span><span><b>Log a trade</b><small>Records it here. Nothing is bought or sold.</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <button class="opt" id="addh"><span class="ic">${ic.plus}</span><span><b>Add a holding</b><small>An ETF, index fund or stock you own</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+    </section>
+  </div>
+  <div class="grid two">
+    <section class="card sec">
+      <div class="sec-h"><div class="seg" id="itab"><button data-it="long" class="${investTab === 'long' ? 'on' : ''}">ETFs and funds</button><button data-it="swing" class="${investTab === 'swing' ? 'on' : ''}">Swing trades</button></div></div>
+      ${investTab === 'long' ? longHTML(long, val) : swingHTML(book, swingH)}
+    </section>
+    ${bell ? bellHTML(bell) : ''}
+  </div></div>`;
+}
+function holdRow(h, total) {
+  const share = total && h.value ? h.value / total : 0;
+  return `<button class="row" data-hold="${h.id}"><span class="sym">${esc(h.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${esc(h.symbol)}<span class="tag">${({ etf: 'ETF', index_fund: 'Index fund', mutual_fund: 'Fund', money_market: 'Cash', stock: 'Stock' })[h.asset_type] || 'Other'}</span></span>
+    <span class="sub">${esc(h.name || '')}${h.asset_type !== 'money_market' ? ` · ${(+h.quantity).toLocaleString('en-US', { maximumFractionDigits: 4 })} sh` : ''}</span><div class="bar"><i style="width:${(share * 100).toFixed(1)}%;background:var(--accent)"></i></div></span>
+    <span class="rt"><div class="val">${amt(h.value)}</div><div class="chg ${chgCls(h.gain ?? 0)}">${h.gain != null ? pct(h.gainPct) : h.dayPct != null ? pct(h.dayPct) + ' today' : ''}</div></span></button>`;
+}
+function longHTML(list, total) {
+  if (!list.length) return `<div class="empty"><div class="ill">${ic.invest}</div>Your ETFs and index funds show here.<br>Import a Fidelity positions file or add one.</div>`;
+  return `<div class="rows">${list.map((h) => holdRow(h, total)).join('')}</div>`;
+}
+function swingHTML(book, swingH) {
+  const winTxt = book.winRate == null ? '—' : Math.round(book.winRate * 100) + '%';
+  const openList = book.open.length ? book.open : swingH.map((h) => ({ symbol: h.symbol, qty: +h.quantity, buy: h.cost && h.quantity ? h.cost / h.quantity : null, price: h.price, pl: h.gain, plPct: h.gainPct, days: h.opened_at ? Math.round((Date.now() - new Date(h.opened_at)) / M.DAY) : null }));
+  return `<div class="stats">
+      <div class="stat"><div class="kicker">Realized</div><b class="${chgCls(book.realized)} amt">${fmt(book.realized, { sign: true, cents: false })}</b><small>${book.closed.length} closed</small></div>
+      <div class="stat"><div class="kicker">Win rate</div><b>${winTxt}</b><small>of closed trades</small></div>
+      <div class="stat"><div class="kicker">Avg hold</div><b>${book.avgDays == null ? '—' : Math.round(book.avgDays) + 'd'}</b><small>per trade</small></div>
+    </div>
+    <div class="sec-h" style="margin-top:18px"><span class="kicker">Open</span></div>
+    <div class="rows">${openList.length ? openList.map((o) => `<div class="row"><span class="sym">${esc(o.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${esc(o.symbol)}</span><span class="sub">${+o.qty.toFixed(4)} sh${o.buy ? ` · in at ${fmt(o.buy)}` : ''}${o.days != null ? ` · ${o.days}d` : ''}</span></span><span class="rt"><div class="val ${chgCls(o.pl ?? 0)}">${o.pl == null ? '—' : amt(o.pl, { sign: true })}</div><div class="chg ${chgCls(o.pl ?? 0)}">${o.plPct == null ? 'no price' : pct(o.plPct)}</div></span></div>`).join('') : '<div class="empty" style="padding:14px">No open swing trades.</div>'}</div>
+    <div class="sec-h" style="margin-top:18px"><span class="kicker">Closed</span></div>
+    <div class="rows">${book.closed.length ? book.closed.slice(0, 30).map((c) => `<div class="row"><span class="sym">${esc(c.symbol.slice(0, 5))}</span><span class="mid"><span class="nm">${esc(c.symbol)}</span><span class="sub">${+c.qty.toFixed(4)} sh · ${fmt(c.buy)} → ${fmt(c.sell)} · ${c.days}d · ${fdate(c.closed)}</span></span><span class="rt"><div class="val ${chgCls(c.pl)}">${amt(c.pl, { sign: true })}</div><div class="chg ${chgCls(c.pl)}">${pct(c.plPct)}</div></span></div>`).join('') : '<div class="empty" style="padding:14px">Closed trades show here once you log or import sells.</div>'}</div>`;
+}
+function bellHTML(a) {
+  const b = S.d.bell;
+  const head = `<div class="sec-h"><span class="kicker" style="display:flex;align-items:center;gap:10px">${markHTML(a, true)} Bell</span><span class="tag paper">Paper money</span></div>`;
+  if (!b) return `<section class="card sec">${head}<div class="empty"><div class="ill">${ic.bell}</div>Bell trades fake money on Alpaca, so it isn't part of your net worth. Connect it to watch how it's doing.<div class="btns"><button class="btn" id="bellkey">${ic.key}Connect Bell</button><button class="btn ghost" id="bellman">Type its balance</button></div></div></section>`;
+  const day = b.equity - (b.last_equity || b.equity);
+  return `<section class="card sec">${head}
+    <div class="big" style="font-size:34px;margin:4px 0 6px">${bigMoney(b.equity)}</div>
+    <div class="delta-row">${delta(day, b.last_equity ? day / b.last_equity : 0, 'today')}</div>
+    <div class="chartwrap" id="bchart" style="margin:10px 0 0"></div>
+    <div class="rows" style="margin-top:6px">${(b.positions || []).map((p) => `<div class="row"><span class="sym">${esc(p.symbol)}</span><span class="mid"><span class="nm">${esc(p.symbol)}</span><span class="sub">${p.qty} sh at ${fmt(p.price)}</span></span><span class="rt"><div class="val">${amt(p.value)}</div><div class="chg ${chgCls(p.pl)}">${pct(p.plpc)}</div></span></div>`).join('') || '<div class="empty" style="padding:12px">No open positions.</div>'}</div>
+    <div class="note">Updated ${ago(b.at)}. Fake money, so it isn't counted in your net worth${a.counts ? ' (you turned counting on)' : ''}.</div></section>`;
+}
+function investMount() {
+  const d = S.d; const f = d.accounts.find((a) => a.kind === 'brokerage' && !a.archived);
+  $('#addfid')?.addEventListener('click', () => { St.addAccount({ provider: 'fidelity', name: 'Fidelity' }); });
+  if (!f) return;
+  const pts = M.series(d, range, f); const c = M.change(pts);
+  lineChart($('#fchart'), pts, { color: c.abs < -0.004 ? '#ff6b6b' : '#3ddc97', height: 150 });
+  if ($('#bchart') && d.bell?.history?.length > 1) lineChart($('#bchart'), d.bell.history.concat([[Date.now(), d.bell.equity]]), { color: '#b9a3ff', height: 110 });
+  $$('[data-range]').forEach((b) => b.onclick = () => { range = b.dataset.range; if (!DEMO) St.saveSettings({ range }); else S.d.settings.range = range; render(); });
+  $$('[data-it]').forEach((b) => b.onclick = () => { investTab = b.dataset.it; render(); });
+  $$('[data-hold]').forEach((b) => b.onclick = () => holdingSheet(f, d.holdings.find((h) => h.id === b.dataset.hold)));
+  $('#impfid').onclick = () => importSheet(f);
+  $('#logtr').onclick = () => tradeSheet(f);
+  $('#addh').onclick = () => holdingSheet(f);
+  $('#refresh').onclick = async () => { if (DEMO) return toast('Sample mode'); if (!d.keys.finnhubKey && !d.keys.alpacaKey) return keysSheet(); toast('Getting prices…'); const r = await St.refreshPrices(); const b = d.keys.alpacaKey ? await St.refreshBell() : null; toast(r.got ? `Updated ${r.got} of ${r.of} prices` : (b?.error || 'Prices didn\u2019t update. Check your keys.')); render(); };
+  $('#pricehelp').onclick = keysSheet;
+  $('#bellkey')?.addEventListener('click', keysSheet);
+  $('#bellman')?.addEventListener('click', () => balanceSheet(d.accounts.find((a) => a.kind === 'paper')));
+}
+
+// ---------- ACTIVITY ----------
+let actFilter = null;
+function activityHTML() {
+  const d = S.d; const ev = M.timeline(d, actFilter, 400);
+  const groups = []; let key = '';
+  for (const e of ev) { const k = new Date(e.at).toDateString(); if (k !== key) { groups.push({ k, at: e.at, items: [] }); key = k; } groups[groups.length - 1].items.push(e); }
+  const today = new Date().toDateString(), yest = new Date(Date.now() - M.DAY).toDateString();
+  return `<div>${topbar('Activity')}
+    <div style="display:flex;gap:6px;overflow-x:auto;padding:2px 0 6px;scrollbar-width:none">
+      <button class="chip ${!actFilter ? 'on' : ''}" data-af="">All</button>
+      ${d.accounts.filter((a) => !a.archived).map((a) => `<button class="chip ${actFilter === a.id ? 'on' : ''}" data-af="${a.id}">${esc(a.name)}</button>`).join('')}
+    </div>
+    <div class="card sec" style="margin-top:8px">${groups.length ? groups.map((g) => `<div class="kicker day-h">${g.k === today ? 'Today' : g.k === yest ? 'Yesterday' : new Date(g.at).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: new Date(g.at).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined })}</div><div class="rows">${g.items.map(evRow).join('')}</div>`).join('')
+      : `<div class="empty"><div class="ill">${ic.activity}</div>Every change shows up here: money in and out, balance updates, trades and what Jarvis adds.</div>`}</div></div>`;
+}
+function activityMount() { $$('[data-af]').forEach((b) => b.onclick = () => { actFilter = b.dataset.af || null; render(); }); bindEvRows(); }
+
+// ---------- ACCOUNTS ----------
+function accountsHTML() {
+  const d = S.d; const live = d.accounts.filter((a) => !a.archived).sort((a, b) => a.sort - b.sort); const arch = d.accounts.filter((a) => a.archived);
+  const ss = sync.state;
+  return `<div>${topbar('Accounts')}
+  <div class="grid two" style="margin-top:6px">
+    <section class="card sec">
+      <div class="sec-h"><span class="kicker">Your accounts</span><button class="link" id="newacct">${'+ Add'}</button></div>
+      <div class="rows">${live.map((a) => `<button class="row" data-edit="${a.id}">${markHTML(a)}<span class="mid"><span class="nm">${esc(a.name)}${!a.counts ? '<span class="tag">Not counted</span>' : ''}</span><span class="sub">${KIND_WORD[a.kind]}${lastUpdate(a) ? ' · updated ' + ago(lastUpdate(a)) : ''}</span></span><span class="rt"><div class="val">${amt(M.accountValue(a, d))}</div></span></button>`).join('')}</div>
+      ${arch.length ? `<div class="note">Hidden: ${arch.map((a) => `<button class="linkish" data-edit="${a.id}">${esc(a.name)}</button>`).join(' · ')}</div>` : ''}
+    </section>
+    <div class="opt-list">
+      <button class="opt" id="o-imp"><span class="ic">${ic.file}</span><span><b>Import a statement</b><small>Fidelity, Chase, Venmo, Cash App or any spreadsheet</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <button class="opt" id="o-keys"><span class="ic">${ic.key}</span><span><b>Bell and live prices</b><small>${d.keys.alpacaKey ? 'Bell connected' : 'Connect Bell'} · ${d.keys.finnhubKey || d.keys.alpacaKey ? 'live prices on' : 'prices from your imports'}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <button class="opt" id="o-back"><span class="ic">${ic.cloud}</span><span><b>Backup</b><small>${ss.status === 'idle' ? 'Google Drive · saved ' + ago(new Date(ss.at).toISOString()) : ss.status === 'off' ? 'Only on this device right now' : ss.status === 'needs-auth' ? 'Google Drive · sign in again' : 'Google Drive · ' + ss.status}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <button class="opt" id="o-lock"><span class="ic">${ic.lock}</span><span><b>Lock Stack</b><small>Same passcode as The Avenue</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>
+      <div class="note" style="padding:0 4px">Stack only tracks. It never signs in to your bank or Fidelity, never stores passwords, and can't move money or place trades.</div>
+    </div>
+  </div></div>`;
+}
+function accountsMount() {
+  $$('[data-edit]').forEach((b) => b.onclick = () => editAccountSheet(St.acct(b.dataset.edit)));
+  $('#newacct').onclick = () => editAccountSheet(null);
+  $('#o-imp').onclick = () => importSheet();
+  $('#o-keys').onclick = keysSheet;
+  $('#o-back').onclick = backupSheet;
+  $('#o-lock').onclick = () => (DEMO ? toast('Sample mode') : lockNow());
+}
+
+// ---------- sheets ----------
+function sheet(html, mount) {
+  closeSheet();
+  const scrim = document.createElement('div'); scrim.className = 'scrim';
+  const sh = document.createElement('div'); sh.className = 'sheet'; sh.setAttribute('role', 'dialog');
+  sh.innerHTML = `<div class="grab"></div><button class="icon-btn sheet-x" data-x aria-label="Close">${ic.x}</button>${html}`;
+  document.body.append(scrim, sh);
+  requestAnimationFrame(() => { scrim.classList.add('show'); sh.classList.add('show'); });
+  scrim.onclick = closeSheet; sh.querySelector('[data-x]').onclick = closeSheet;
+  mount?.(sh);
+  setTimeout(() => sh.querySelector('[autofocus]')?.focus(), 320);
+  return sh;
+}
+function closeSheet() { $$('.sheet, .scrim').forEach((n) => { n.classList.remove('show'); setTimeout(() => n.remove(), 320); }); }
+const acctOptions = (sel, filter = () => true) => S.d.accounts.filter((a) => !a.archived && filter(a)).sort((a, b) => a.sort - b.sort).map((a) => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.name)}</option>`).join('');
+const num = (v) => { const n = parseFloat(String(v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : null; };
+const guard = (fn) => (...a) => { if (DEMO) { toast('Sample mode: nothing is saved'); closeSheet(); return; } try { fn(...a); } catch (e) { toast(e.message); } };
+
+function addSheet() {
+  const o = (id, icn, b, s) => `<button class="opt" id="${id}"><span class="ic">${icn}</span><span><b>${b}</b><small>${s}</small></span>${ic.chev.replace('<svg', '<svg class="chev"')}</button>`;
+  sheet(`<h3>Add or <i>update</i></h3><p class="lede">Jarvis can do all of this by voice too.</p><div class="opt-list">
+    ${o('a-in', ic.in, 'Money in', 'Got paid, cash gift, sold something')}
+    ${o('a-out', ic.out, 'Money out', 'Spent or sent money')}
+    ${o('a-bal', ic.pen, 'Update a balance', 'Type what an account shows now')}
+    ${o('a-move', ic.move, 'Move money', 'Cash into Chase, Venmo to Chase')}
+    ${o('a-trade', ic.trade, 'Log a trade', 'A Fidelity buy or sell')}
+    ${o('a-imp', ic.file, 'Import a statement', 'CSV from Fidelity, Chase, Venmo, Cash App')}
+  </div>`, (sh) => {
+    sh.querySelector('#a-in').onclick = () => txSheet(null, 1);
+    sh.querySelector('#a-out').onclick = () => txSheet(null, -1);
+    sh.querySelector('#a-bal').onclick = () => balanceSheet(null);
+    sh.querySelector('#a-move').onclick = moveSheet;
+    sh.querySelector('#a-trade').onclick = () => tradeSheet(S.d.accounts.find((a) => a.kind === 'brokerage'));
+    sh.querySelector('#a-imp').onclick = () => importSheet();
+  });
+}
+function txSheet(a, sign) {
+  const cash = S.d.accounts.find((x) => x.provider === 'cash');
+  sheet(`<h3>${sign > 0 ? 'Money <i>in</i>' : 'Money <i>out</i>'}</h3><div class="form">
+    <div class="moneyin huge"><input class="input big-in" id="t-amt" inputmode="decimal" placeholder="0.00" autofocus></div>
+    <label class="field"><span>Account</span><select class="input" id="t-acct">${acctOptions(a?.id || cash?.id, (x) => x.kind !== 'brokerage' && x.kind !== 'paper')}</select></label>
+    <label class="field"><span>What for</span><input class="input" id="t-note" placeholder="${sign > 0 ? 'Photo shoot, birthday money…' : 'Lunch, gas, tickets…'}"></label>
+    <label class="field"><span>Date</span><input class="input" id="t-date" type="date" value="${new Date().toLocaleDateString('en-CA')}"></label>
+  </div><div class="actions"><button class="btn primary" id="t-save">Save</button></div>`, (sh) => {
+    sh.querySelector('#t-save').onclick = guard(() => {
+      const v = num(sh.querySelector('#t-amt').value); if (!v) throw new Error('Type an amount');
+      const d = sh.querySelector('#t-date').value; const at = d === new Date().toLocaleDateString('en-CA') ? new Date().toISOString() : new Date(d + 'T12:00:00').toISOString();
+      St.addTx(sh.querySelector('#t-acct').value, sign * Math.abs(v), { at, description: sh.querySelector('#t-note').value.trim() || (sign > 0 ? 'Money in' : 'Money out') });
+      closeSheet(); toast('Saved');
+    });
+  });
+}
+function balanceSheet(a) {
+  const target = a || S.d.accounts.find((x) => !x.archived && x.kind !== 'brokerage');
+  const cur = target ? M.accountValue(target, S.d) : 0;
+  sheet(`<h3>Update a <i>balance</i></h3><p class="lede">Type what the account shows right now. Stack adds new money in and out from there.</p><div class="form">
+    <label class="field"><span>Account</span><select class="input" id="b-acct">${acctOptions(target?.id)}</select></label>
+    <div class="moneyin huge"><input class="input big-in" id="b-amt" inputmode="decimal" placeholder="${cur ? cur.toFixed(2) : '0.00'}" autofocus></div>
+    ${target?.kind === 'brokerage' && S.d.holdings.some((h) => h.account_id === target.id) ? '<div class="note">This account has holdings, so its value comes from them and prices. A typed balance is used for the history chart.</div>' : ''}
+  </div><div class="actions"><button class="btn primary" id="b-save">Save balance</button></div>`, (sh) => {
+    sh.querySelector('#b-save').onclick = guard(() => { const v = num(sh.querySelector('#b-amt').value); if (v == null) throw new Error('Type a balance'); St.setBalance(sh.querySelector('#b-acct').value, v); closeSheet(); toast('Balance saved'); });
+  });
+}
+function setupSheet() {
+  const list = S.d.accounts.filter((a) => !a.archived && a.kind !== 'paper').sort((a, b) => a.sort - b.sort);
+  sheet(`<h3>Your <i>balances</i></h3><p class="lede">Fill in what you know. Leave any blank and add it later.</p><div class="form">
+    ${list.map((a) => `<label class="field"><span style="display:flex;align-items:center;gap:8px">${markHTML(a, true)} ${esc(a.name)}</span><div class="moneyin"><input class="input" inputmode="decimal" data-sb="${a.id}" placeholder="0.00"></div></label>`).join('')}
+  </div><div class="actions"><button class="btn primary" id="sb-save">Save</button></div><div class="note">Fidelity: type its total for now, or import a positions file on the Invest tab to see every ETF and fund.</div>`, (sh) => {
+    sh.querySelector('#sb-save').onclick = guard(() => { let n = 0; $$('[data-sb]', sh).forEach((i) => { const v = num(i.value); if (v != null) { St.setBalance(i.dataset.sb, v); n++; } }); closeSheet(); toast(n ? `Saved ${n} balance${n > 1 ? 's' : ''}` : 'Nothing to save'); });
+  });
+}
+function moveSheet() {
+  const cash = S.d.accounts.find((x) => x.provider === 'cash'), chase = S.d.accounts.find((x) => x.provider === 'chase');
+  const f = (x) => x.kind !== 'paper';
+  sheet(`<h3>Move <i>money</i></h3><p class="lede">For money that goes between your own accounts, so it doesn't count twice.</p><div class="form">
+    <div class="moneyin huge"><input class="input big-in" id="m-amt" inputmode="decimal" placeholder="0.00" autofocus></div>
+    <div class="two"><label class="field"><span>From</span><select class="input" id="m-from">${acctOptions(cash?.id, f)}</select></label><label class="field"><span>To</span><select class="input" id="m-to">${acctOptions(chase?.id, f)}</select></label></div>
+  </div><div class="actions"><button class="btn primary" id="m-save">Move</button></div>`, (sh) => {
+    sh.querySelector('#m-save').onclick = guard(() => {
+      const v = num(sh.querySelector('#m-amt').value); const a = sh.querySelector('#m-from').value, b = sh.querySelector('#m-to').value;
+      if (!v) throw new Error('Type an amount'); if (a === b) throw new Error('Pick two different accounts');
+      St.addTx(a, -Math.abs(v), { kind: 'transfer', description: 'To ' + St.acct(b).name }); St.addTx(b, Math.abs(v), { kind: 'transfer', description: 'From ' + St.acct(a).name });
+      closeSheet(); toast('Moved');
+    });
+  });
+}
+function tradeSheet(f) {
+  if (!f) return toast('Add your Fidelity account first');
+  sheet(`<h3>Log a <i>trade</i></h3><p class="lede">This only records it in Stack. Nothing is bought or sold.</p><div class="form">
+    <div class="seg" id="tr-side" style="align-self:start"><button data-s="buy" class="on">Bought</button><button data-s="sell">Sold</button></div>
+    <div class="two"><label class="field"><span>Symbol</span><input class="input" id="tr-sym" placeholder="NVDA" autocapitalize="characters" autofocus></label><label class="field"><span>Shares</span><input class="input" id="tr-q" inputmode="decimal" placeholder="2"></label></div>
+    <div class="two"><label class="field"><span>Price per share</span><div class="moneyin"><input class="input" id="tr-p" inputmode="decimal" placeholder="131.20"></div></label><label class="field"><span>Date</span><input class="input" id="tr-d" type="date" value="${new Date().toLocaleDateString('en-CA')}"></label></div>
+    <div class="seg" id="tr-b" style="align-self:start"><button data-b="swing" class="on">Swing trade</button><button data-b="long">Long-term</button></div>
+  </div><div class="actions"><button class="btn primary" id="tr-save">Log trade</button></div>`, (sh) => {
+    let side = 'buy', bucket = 'swing';
+    $$('#tr-side button', sh).forEach((b) => b.onclick = () => { side = b.dataset.s; $$('#tr-side button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
+    $$('#tr-b button', sh).forEach((b) => b.onclick = () => { bucket = b.dataset.b; $$('#tr-b button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
+    sh.querySelector('#tr-save').onclick = guard(() => {
+      const r = apply('stack.log_trade', { symbol: sh.querySelector('#tr-sym').value.trim(), side, quantity: num(sh.querySelector('#tr-q').value), price: num(sh.querySelector('#tr-p').value), date: sh.querySelector('#tr-d').value, bucket, account: f.name });
+      closeSheet(); toast(r.say.split('.')[0]);
+    });
+  });
+}
+function holdingSheet(f, h = null) {
+  const types = [['etf', 'ETF'], ['index_fund', 'Index fund'], ['stock', 'Stock'], ['mutual_fund', 'Fund'], ['money_market', 'Cash / money market']];
+  sheet(`<h3>${h ? esc(h.symbol) : 'Add a <i>holding</i>'}</h3><div class="form">
+    <div class="two"><label class="field"><span>Symbol</span><input class="input" id="h-sym" value="${esc(h?.symbol || '')}" placeholder="VOO" autocapitalize="characters"></label><label class="field"><span>Shares</span><input class="input" id="h-q" inputmode="decimal" value="${h ? +h.quantity : ''}" placeholder="3.5"></label></div>
+    <label class="field"><span>Name</span><input class="input" id="h-n" value="${esc(h?.name || '')}" placeholder="Vanguard S&P 500 ETF"></label>
+    <div class="two"><label class="field"><span>Total paid</span><div class="moneyin"><input class="input" id="h-c" inputmode="decimal" value="${h?.cost_basis ?? ''}" placeholder="1,700"></div></label><label class="field"><span>Price now</span><div class="moneyin"><input class="input" id="h-p" inputmode="decimal" value="${h ? (M.priceOf(h.symbol, S.d.prices, h) ?? '') : ''}" placeholder="553.10"></div></label></div>
+    <label class="field"><span>Type</span><select class="input" id="h-t">${types.map(([k, l]) => `<option value="${k}" ${(h?.asset_type || 'etf') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <div class="seg" id="h-b" style="align-self:start"><button data-b="long" class="${h?.bucket !== 'swing' ? 'on' : ''}">Long-term</button><button data-b="swing" class="${h?.bucket === 'swing' ? 'on' : ''}">Swing</button></div>
+  </div><div class="actions">${h ? `<button class="btn danger" id="h-del">${ic.trash}Remove</button>` : ''}<button class="btn primary" id="h-save">Save</button></div>`, (sh) => {
+    let bucket = h?.bucket || 'long';
+    $$('#h-b button', sh).forEach((b) => b.onclick = () => { bucket = b.dataset.b; $$('#h-b button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
+    sh.querySelector('#h-save').onclick = guard(() => {
+      const sym = sh.querySelector('#h-sym').value.trim().toUpperCase(); const q = num(sh.querySelector('#h-q').value);
+      if (!sym || q == null) throw new Error('Symbol and shares, please');
+      St.upsertHolding(f.id, { symbol: sym, name: sh.querySelector('#h-n').value.trim(), quantity: q, cost_basis: num(sh.querySelector('#h-c').value), last_price: num(sh.querySelector('#h-p').value), asset_type: sh.querySelector('#h-t').value, bucket });
+      St.snapshotLive(); closeSheet(); toast('Saved');
+    });
+    sh.querySelector('#h-del')?.addEventListener('click', guard(() => { if (!confirm(`Remove ${h.symbol} from Stack?`)) return; St.remove('holdings', h.id); closeSheet(); }));
+  });
+}
+function accountSheet(a) {
+  if (!a) return;
+  const d = S.d; let r = d.settings.range || '1M';
+  const draw = (sh) => {
+    const pts = M.series(d, r, a); const c = M.change(pts);
+    sh.querySelector('#as-d').innerHTML = hasAny(a) ? delta(c.abs, c.pct, when(r, d, a)) : '';
+    lineChart(sh.querySelector('#as-c'), pts, { color: a.color || '#3ddc97', height: 140 });
+    $$('[data-ar]', sh).forEach((b) => b.classList.toggle('on', b.dataset.ar === r));
+  };
+  const isCashy = a.kind !== 'brokerage' && a.kind !== 'paper';
+  sheet(`<div style="display:flex;align-items:center;gap:12px;margin:4px 0 2px">${markHTML(a)}<div><div class="kicker">${KIND_WORD[a.kind]}</div><h3 style="margin:4px 0 0">${esc(a.name)}</h3></div></div>
+    <div class="big" style="font-size:38px">${bigMoney(M.accountValue(a, d))}</div>
+    <div class="delta-row" id="as-d"></div>
+    <div class="chartwrap" id="as-c" style="margin:10px 0 0"></div>
+    <div class="ranges">${Object.keys(M.RANGES).map((k) => `<button data-ar="${k}">${k}</button>`).join('')}</div>
+    <div style="display:grid;grid-template-columns:repeat(${isCashy ? 4 : 2},1fr);gap:8px;margin:14px 0 6px">
+      ${isCashy ? `<button class="btn sm" id="as-in">${ic.in}In</button><button class="btn sm" id="as-out">${ic.out}Out</button>` : ''}
+      <button class="btn sm" id="as-bal">${ic.pen}Balance</button><button class="btn sm" id="as-imp">${ic.file}Import</button>
+    </div>
+    ${a.kind === 'paper' ? `<div class="note">Bell trades fake money, so it ${a.counts ? 'is counted (you turned this on)' : "isn't counted in your net worth"}. Change that in Accounts.</div>` : ''}
+    <div class="sec-h" style="margin-top:16px"><span class="kicker">History</span><button class="link" id="as-edit">Edit account</button></div>
+    <div class="rows" id="as-h">${M.timeline(d, a.id, 60).map(evRow).join('') || '<div class="empty">No history yet.</div>'}</div>`, (sh) => {
+    draw(sh);
+    $$('[data-ar]', sh).forEach((b) => b.onclick = () => { r = b.dataset.ar; draw(sh); });
+    sh.querySelector('#as-in')?.addEventListener('click', () => txSheet(a, 1));
+    sh.querySelector('#as-out')?.addEventListener('click', () => txSheet(a, -1));
+    sh.querySelector('#as-bal').onclick = () => balanceSheet(a);
+    sh.querySelector('#as-imp').onclick = () => (a.kind === 'paper' ? keysSheet() : importSheet(a));
+    sh.querySelector('#as-edit').onclick = () => editAccountSheet(a);
+    bindEvRows(sh);
+  });
+}
+function editAccountSheet(a) {
+  const isNew = !a; const provs = ['chase', 'venmo', 'cashapp', 'cash', 'fidelity', 'other'];
+  const COLORS = ['#3fae6a', '#4c7dff', '#63c6ff', '#a6f25c', '#e9c77b', '#ff8a5b', '#f472b6', '#b9a3ff', '#9aa3ad'];
+  sheet(`<h3>${isNew ? 'Add an <i>account</i>' : esc(a.name)}</h3><div class="form">
+    ${isNew ? `<label class="field"><span>Kind</span><select class="input" id="e-p">${provs.map((p) => `<option value="${p}">${p === 'other' ? 'Other bank or wallet' : PROVIDERS[p].name}</option>`).join('')}</select></label>` : ''}
+    <label class="field"><span>Name</span><input class="input" id="e-n" value="${esc(a?.name || '')}" placeholder="Chase Savings"></label>
+    <div class="field"><span>Color</span><div class="swatches">${COLORS.map((c) => `<button style="background:${c}" data-c="${c}" class="${(a?.color || COLORS[1]) === c ? 'on' : ''}"></button>`).join('')}</div></div>
+    ${!isNew ? `<label class="toggle"><span><b>Count in net worth</b><div class="note" style="margin:2px 0 0">${a.kind === 'paper' ? 'Bell is fake money, so this starts off.' : 'Turn off for money that isn\u2019t really yours.'}</div></span><input type="checkbox" id="e-c" ${a.counts ? 'checked' : ''}></label>` : ''}
+  </div><div class="actions">${!isNew ? `<button class="btn" id="e-a">${a.archived ? 'Show again' : 'Hide'}</button>` : ''}<button class="btn primary" id="e-s">Save</button></div>`, (sh) => {
+    let color = a?.color || COLORS[1];
+    $$('[data-c]', sh).forEach((b) => b.onclick = () => { color = b.dataset.c; $$('[data-c]', sh).forEach((x) => x.classList.toggle('on', x === b)); });
+    sh.querySelector('#e-p')?.addEventListener('change', (e) => { const p = PROVIDERS[e.target.value]; if (!sh.querySelector('#e-n').value) sh.querySelector('#e-n').value = e.target.value === 'other' ? '' : p.name; color = p.color; });
+    sh.querySelector('#e-s').onclick = guard(() => {
+      const name = sh.querySelector('#e-n').value.trim();
+      if (isNew) { const p = sh.querySelector('#e-p').value; St.addAccount({ provider: p, name: name || PROVIDERS[p].name, color }); }
+      else St.updateAccount(a.id, { name: name || a.name, color, counts: sh.querySelector('#e-c').checked });
+      closeSheet(); toast('Saved');
+    });
+    sh.querySelector('#e-a')?.addEventListener('click', guard(() => { St.updateAccount(a.id, { archived: !a.archived }); closeSheet(); }));
+  });
+}
+function eventSheet(table, id) {
+  const map = { stack_transactions: 'transactions', stack_balances: 'balances', stack_trades: 'trades' };
+  const rec = S.d[map[table]]?.find((x) => x.id === id); if (!rec) return;
+  const a = St.acct(rec.account_id);
+  const title = table === 'stack_trades' ? `${rec.side === 'buy' ? 'Bought' : 'Sold'} ${rec.symbol}` : table === 'stack_balances' ? 'Balance update' : (rec.description || 'Entry');
+  const v = table === 'stack_trades' ? rec.quantity * rec.price : table === 'stack_balances' ? rec.balance : rec.amount;
+  sheet(`<div style="display:flex;align-items:center;gap:12px">${a ? markHTML(a) : ''}<div><div class="kicker">${esc(a?.name || '')}</div><h3 style="margin:4px 0 0">${esc(title)}</h3></div></div>
+    <div class="big" style="font-size:36px">${table === 'stack_transactions' && v > 0 ? '<span class="d">+</span>' : ''}${bigMoney(v)}</div>
+    <table class="prev-table"><tr><td class="muted">Date</td><td>${new Date(rec.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>
+    ${table === 'stack_trades' ? `<tr><td class="muted">Shares</td><td>${+rec.quantity} at ${fmt(+rec.price)}</td></tr><tr><td class="muted">Kind</td><td>${rec.bucket === 'long' ? 'Long-term' : 'Swing trade'}</td></tr>` : ''}
+    <tr><td class="muted">Added by</td><td>${({ jarvis: 'Jarvis', csv: 'Import', manual: 'You', prices: 'Stack' })[rec.source] || 'You'}</td></tr></table>
+    <div class="actions"><button class="btn danger" id="ev-del">${ic.trash}Delete</button><button class="btn" data-x2>Done</button></div>`, (sh) => {
+    sh.querySelector('[data-x2]').onclick = closeSheet;
+    sh.querySelector('#ev-del').onclick = guard(() => { St.remove(table, id); closeSheet(); toast('Deleted'); });
+  });
+}
+
+// ---------- import ----------
+function importSheet(target = null) {
+  sheet(`<h3>Import a <i>statement</i></h3><p class="lede">Download a CSV from the bank or app, then pick it here. Stack reads it on this device.</p>
+    <label class="drop" id="drop"><input type="file" accept=".csv,text/csv,.txt" hidden id="file"><div class="ill" style="margin:0 auto 10px;width:44px;height:44px;border-radius:13px;display:grid;place-items:center;background:var(--bg-2);color:var(--accent)">${ic.file}</div><b>Choose a CSV file</b><div class="note" style="margin-top:4px">or drop it here</div></label>
+    <div id="imp-out"></div>
+    <details style="margin-top:14px"><summary class="muted" style="cursor:pointer;font-size:13.5px">Where to find each file</summary><div class="note">
+      <b>Fidelity holdings:</b> fidelity.com › Positions › Download (top right of the table).<br>
+      <b>Fidelity trades:</b> Activity & Orders › History › Download.<br>
+      <b>Chase:</b> open the account › Download account activity › CSV.<br>
+      <b>Venmo:</b> venmo.com › Statements › pick a month › Download CSV.<br>
+      <b>Cash App:</b> cash.app on a computer › Activity › Statements › Export CSV.</div></details>`, (sh) => {
+    const inp = sh.querySelector('#file'), drop = sh.querySelector('#drop'), out = sh.querySelector('#imp-out');
+    const handle = async (file) => {
+      if (!file) return;
+      const rows = parseCSV(await file.text()); const kind = detect(rows); let res = read(rows, kind);
+      const prov = PROVIDER[kind];
+      const guess = target?.id || (prov && S.d.accounts.find((a) => a.provider === prov && !a.archived)?.id) || S.d.accounts[0].id;
+      const n = { tx: res.transactions?.length || 0, tr: res.trades?.length || 0, h: res.holdings?.length || 0 };
+      const sample = [...(res.holdings || []).slice(0, 5).map((h) => [h.symbol + ' · ' + (+h.quantity).toLocaleString('en-US', { maximumFractionDigits: 4 }) + ' sh', h.last_price != null ? fmt(h.quantity * h.last_price) : '']),
+        ...(res.trades || []).slice(0, 4).map((t) => [`${t.side === 'buy' ? 'Bought' : 'Sold'} ${t.quantity} ${t.symbol}`, fmt(t.price)]),
+        ...(res.transactions || []).slice(0, 5).map((t) => [`${new Date(t.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ${t.description || ''}`, fmt(t.amount, { sign: true })])];
+      out.innerHTML = `<div class="card" style="padding:14px;margin-top:14px;background:var(--bg-2)"><div class="kicker">Looks like</div><div style="font-weight:600;margin:6px 0 2px">${LABEL[kind]}</div>
+        <div class="note" style="margin:0">${[n.h && `${n.h} holdings`, n.tr && `${n.tr} trades`, n.tx && `${n.tx} transactions`, res.checkpoint && `balance ${fmt(res.checkpoint.balance)}`].filter(Boolean).join(' · ') || 'Nothing Stack could read. Try another file.'}</div>
+        <table class="prev-table">${sample.map(([l, r]) => `<tr><td>${esc(l)}</td><td>${r}</td></tr>`).join('')}</table>
+        ${(res.notes || []).map((x) => `<div class="note">${esc(x)}</div>`).join('')}</div>
+        <label class="field" style="margin-top:12px"><span>Put it in</span><select class="input" id="imp-acct">${acctOptions(guess, (a) => a.kind !== 'paper')}</select></label>
+        <div class="actions"><button class="btn primary" id="imp-go" ${n.tx + n.tr + n.h || res.checkpoint ? '' : 'disabled'}>Import</button></div>`;
+      out.querySelector('#imp-go').onclick = guard(() => { const r = St.importInto(out.querySelector('#imp-acct').value, res); closeSheet(); toast([r.hold && `${r.hold} holdings`, r.tr && `${r.tr} trades`, r.tx && `${r.tx} entries`].filter(Boolean).join(', ') + (r.dup ? ` · ${r.dup} already there` : '') || 'Nothing new'); });
+    };
+    inp.onchange = () => handle(inp.files[0]);
+    drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); handle(e.dataTransfer.files[0]); });
+  });
+}
+
+// ---------- keys: Bell + live prices (stored on this device only) ----------
+function keysSheet() {
+  const k = S.d.keys;
+  sheet(`<h3>Bell and <i>live prices</i></h3><p class="lede">Keys stay on this device. They're never synced, never in a repo, and Stack only reads with them.</p>
+    <div class="kicker" style="margin:6px 0 10px">Bell (Alpaca paper account)</div><div class="form">
+      <label class="field"><span>API key ID</span><input class="input" id="k-ak" value="${esc(k.alpacaKey || '')}" placeholder="PK…" autocomplete="off" spellcheck="false"></label>
+      <label class="field"><span>Secret key</span><input class="input" id="k-as" type="password" value="${esc(k.alpacaSecret || '')}" placeholder="Paste from Alpaca" autocomplete="off"></label>
+      <div class="note" style="margin:0">Use the paper-trading key from Bell's Alpaca account (alpaca.markets › Paper › API keys). The same key also gives free live prices.</div>
+    </div>
+    <div class="kicker" style="margin:20px 0 10px">Live prices without Alpaca (optional)</div>
+    <label class="field"><span>Finnhub free key</span><input class="input" id="k-fh" value="${esc(k.finnhubKey || '')}" placeholder="From finnhub.io (free account)" autocomplete="off" spellcheck="false"></label>
+    <div class="actions"><button class="btn primary" id="k-save">Save and check</button></div>
+    <div class="note" id="k-out"></div>`, (sh) => {
+    sh.querySelector('#k-save').onclick = async () => {
+      if (DEMO) return toast('Sample mode: nothing is saved');
+      await St.saveKeys({ alpacaKey: sh.querySelector('#k-ak').value.trim(), alpacaSecret: sh.querySelector('#k-as').value.trim(), finnhubKey: sh.querySelector('#k-fh').value.trim() });
+      const o = sh.querySelector('#k-out'); o.textContent = 'Checking…';
+      const b = S.d.keys.alpacaKey ? await St.refreshBell() : null; const p = await St.refreshPrices();
+      o.textContent = [b ? (b.error || 'Bell connected.') : '', p.of ? (p.got ? `Live prices: ${p.got} of ${p.of}.` : 'Prices didn\u2019t come through.') : ''].filter(Boolean).join(' ') || 'Saved.';
+      render();
+    };
+  });
+}
+
+// ---------- backup ----------
+function backupSheet() {
+  const cid = google.clientId(); const ss = sync.state;
+  sheet(`<h3><i>Backup</i></h3><p class="lede">Your Stack lives on this device. Turn on Google Drive to keep a private copy in your own Drive (a hidden app folder only the Hideaway apps can see) and to see it on your other devices.</p>
+    <div class="opt-list">
+      ${cid ? `<button class="opt" id="bk-g"><span class="ic">${ic.cloud}</span><span><b>${google.connected('drive') ? 'Google Drive · ' + esc(google.email('drive') || 'connected') : 'Connect Google Drive'}</b><small>${ss.status === 'idle' ? 'Saved ' + ago(new Date(ss.at).toISOString()) : ss.status === 'needs-auth' ? 'Tap to sign in again' : google.connected('drive') ? 'Tap to sync now' : 'Free, uses your own Drive'}</small></span></button>` : `<div class="note" style="margin:0 0 6px">Google Drive backup turns on once the Hideaway's Google setup is done (one time, shared by all four apps).</div>`}
+      <button class="opt" id="bk-x"><span class="ic">${ic.file}</span><span><b>Save a backup file</b><small>Everything in Stack, as one file you keep</small></span></button>
+      <label class="opt"><input type="file" hidden id="bk-i" accept=".json,application/json"><span class="ic">${ic.refresh}</span><span><b>Restore from a file</b><small>Adds anything newer from a Stack backup</small></span></label>
+    </div><div class="note">Keys for Bell and prices are never in backups.</div>`, (sh) => {
+    sh.querySelector('#bk-g')?.addEventListener('click', () => { if (DEMO) return toast('Sample mode'); if (!google.token('drive')) return google.connect('drive'); sync.now().then(() => { toast('Synced'); closeSheet(); }); });
+    sh.querySelector('#bk-x').onclick = async () => {
+      if (DEMO) return toast('Sample mode');
+      const dump = await store.exportAll(); dump.rows = dump.rows.filter((r) => r.col.startsWith('stack.')); dump.app = 'hideaway-stack';
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(dump)], { type: 'application/json' }));
+      a.download = `stack-backup-${new Date().toLocaleDateString('en-CA')}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    };
+    sh.querySelector('#bk-i').onchange = async (e) => {
+      if (DEMO) return toast('Sample mode');
+      try { const dump = JSON.parse(await e.target.files[0].text()); dump.rows = (dump.rows || []).filter((r) => String(r.col).startsWith('stack.')); const n = await store.importAll(dump); await reload(); toast(n ? 'Restored' : 'Nothing newer in that file'); closeSheet(); }
+      catch { toast('That file is not a Stack backup'); }
+    };
+  });
+}
+
+function switchSheet() {
+  sheet(`<div class="kicker">The Hideaway</div><h3 style="margin-bottom:16px">Your <i>apps</i></h3>
+    <div class="hw-switch">${APPS.map((a) => `<a href="${a.url}" class="${a.id === 'stack' ? 'on' : ''}"><span class="ic" style="background:${a.color}1f;border:1px solid ${a.color}55;display:grid;place-items:center;color:${a.color};font:500 17px var(--serif)">${a.name[0]}</span><span><b>${a.name}</b><small>${a.tag}</small></span></a>`).join('')}
+    <a href="${HIDEAWAY.avenue}"><span class="ic" style="background:#e9c77b1f;border:1px solid #e9c77b55;display:grid;place-items:center;color:#e9c77b;font:500 17px var(--serif)">A</span><span><b>The Avenue</b><small>All your apps</small></span></a></div>`);
+}
+
+// ---------- toast ----------
+function toast(msg, ms = 2600) {
+  let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+// ---------- Jarvis inbox: apply pending 'stack.*' actions from the shared store ----------
+let inboxBusy = false;
+async function runInbox() {
+  if (DEMO || inboxBusy) return; inboxBusy = true;
+  try {
+    const acts = (await store.all('hideaway.actions')).filter((a) => (a.target === 'stack' || String(a.type).startsWith('stack.')) && (a.status || 'pending') === 'pending');
+    for (const a of acts.sort((x, y) => (x.created_at || 0) > (y.created_at || 0) ? 1 : -1)) {
+      let upd;
+      try { const r = apply(a.type, a.payload || {}, a.said, a.source || 'jarvis'); upd = { ...a, status: 'applied', result: r, applied_at: new Date().toISOString() }; toast(r.say || 'Jarvis added it'); }
+      catch (e) { upd = { ...a, status: 'failed', error: e.message }; }
+      await store.put('hideaway.actions', upd);
+    }
+  } finally { inboxBusy = false; }
+}
+
+async function reload() { await St.load(); render(); }
+
+// ---------- start ----------
+async function start() {
+  if (DEMO) {
+    S.demo = true; S.d = demoData(); range = S.d.settings.range; view = (location.hash.slice(1) || 'home'); if (!NAV.some(([k]) => k === view)) view = 'home';
+    shell(); render(); St.on(() => render()); return;
+  }
+  const back = await google.handleRedirect().catch(() => null);
+  await unlock({ title: 'Stack', line: 'Your net worth, on this device.', icon: 'icons/icon-192.png', onReset: async () => store.wipe() });
+  await St.load();
+  range = S.d.settings.range || '1M';
+  view = location.hash.slice(1) || 'home'; if (!NAV.some(([k]) => k === view)) view = 'home';
+  shell(); render();
+  let t = null;
+  St.on(() => { clearTimeout(t); t = setTimeout(render, 30); });
+  store.on(async (cols, remote) => {
+    if ([...cols].some((c) => c === 'hideaway.actions')) runInbox();
+    if (remote && [...cols].some((c) => c.startsWith('stack.'))) { await St.saved(); await reload(); }
+  });
+  sync.auto(['stack']);
+  sync.onState(() => { if (view === 'accounts') render(); });
+  if (!back) google.renewIfNeeded('drive');
+  runInbox();
+  // fresh prices + Bell when opened (quietly)
+  if (S.d.keys.alpacaKey || S.d.keys.finnhubKey) { St.refreshPrices().then(() => (S.d.keys.alpacaKey ? St.refreshBell() : null)).then(() => render()).catch(() => {}); }
+  else if (S.d.holdings.length) St.snapshotLive();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+start();

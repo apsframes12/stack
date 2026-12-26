@@ -1,0 +1,123 @@
+/* The Hideaway design system — shared by Docket, Fit Check, Jarvis and Stack.
+   Copy this file into each app repo as kit/hideaway.css. Set the app accent with
+   <body class="hw" style="--accent:#5b8cff"> (or in the app's own CSS). */
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,500;0,9..144,600;1,9..144,400;1,9..144,500&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+:root {
+  /* surfaces */
+  --bg: #0a0b0d;            /* page */
+  --bg-2: #0f1114;          /* sunk areas, sidebars */
+  --card: #14161a;          /* cards, sheets */
+  --card-2: #1a1d22;        /* raised, hover */
+  --line: rgba(255,255,255,.075);
+  --line-2: rgba(255,255,255,.14);
+  /* ink */
+  --ink: #f4f1ea;           /* warm white, same as The Avenue */
+  --ink-2: rgba(244,241,234,.68);
+  --ink-3: rgba(244,241,234,.42);
+  /* brand + status */
+  --gold: #e9c77b;          /* The Hideaway / The Avenue gold */
+  --accent: var(--gold);    /* each app overrides */
+  --accent-ink: #0a0b0d;    /* text on accent */
+  --good: #3ddc97; --warn: #f5b84a; --bad: #ff6b6b; --info: #6aa8ff;
+  /* app accents (use these names everywhere) */
+  --docket: #6f8cff; --fitcheck: #ff8a5b; --jarvis: #4cc9ff; --stack: #3ddc97;
+  /* type */
+  --serif: "Fraunces", Georgia, serif;          /* display, big numbers in words, greetings */
+  --ui: "Inter Tight", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;  /* times, money, counts */
+  /* shape + space (4px grid) */
+  --r-sm: 10px; --r: 14px; --r-lg: 20px; --r-xl: 28px;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
+  --shadow: 0 24px 60px rgba(0,0,0,.45), 0 2px 0 rgba(255,255,255,.02) inset;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --safe-t: env(safe-area-inset-top); --safe-b: env(safe-area-inset-bottom);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; }
+body.hw { background: var(--bg); color: var(--ink); font: 400 15px/1.45 var(--ui); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; overscroll-behavior: none; }
+.hw button, .hw input, .hw select, .hw textarea { font: inherit; color: inherit; }
+.hw button { cursor: pointer; }
+.hw ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+/* type helpers */
+.hw .display { font: 400 34px/1.05 var(--serif); letter-spacing: -.02em; }
+.hw .display i, .hw .title i { font-style: italic; color: var(--accent); }
+.hw .title { font: 500 22px/1.15 var(--serif); letter-spacing: -.01em; }
+.hw .kicker { font: 600 11px/1 var(--ui); letter-spacing: .18em; text-transform: uppercase; color: var(--ink-3); }
+.hw .num { font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.hw .muted { color: var(--ink-2); } .hw .faint { color: var(--ink-3); }
+
+/* surfaces */
+.hw .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.hw .glass { background: rgba(15,17,20,.72); backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%); border: 1px solid var(--line); }
+
+/* buttons */
+.hw .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 42px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card-2); font-weight: 600; font-size: 14px; transition: transform .12s var(--ease), background .2s, border-color .2s; white-space: nowrap; }
+.hw .btn:hover { border-color: rgba(255,255,255,.24); }
+.hw .btn:active { transform: scale(.97); }
+.hw .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.hw .btn.ghost { background: transparent; }
+.hw .btn.danger { color: var(--bad); }
+.hw .btn.sm { height: 34px; padding: 0 12px; font-size: 13px; }
+.hw .icon-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line); background: transparent; }
+.hw .icon-btn svg, .hw .btn svg { width: 18px; height: 18px; }
+
+/* chips + segmented */
+.hw .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg-2); font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.hw .chip.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: color-mix(in srgb, var(--accent) 55%, transparent); color: var(--ink); }
+.hw .seg { display: inline-flex; padding: 3px; border-radius: 999px; background: var(--bg-2); border: 1px solid var(--line); }
+.hw .seg button { height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.hw .seg button.on { background: var(--card-2); color: var(--ink); box-shadow: 0 1px 0 rgba(255,255,255,.06) inset, 0 4px 14px rgba(0,0,0,.35); }
+
+/* fields */
+.hw .field { display: flex; flex-direction: column; gap: 6px; }
+.hw .field > span { font-size: 12px; font-weight: 600; color: var(--ink-3); letter-spacing: .02em; }
+.hw .input, .hw select.input, .hw textarea.input { width: 100%; min-height: 44px; padding: 10px 13px; border-radius: var(--r); border: 1px solid var(--line); background: var(--bg-2); outline: none; font-size: 16px; transition: border-color .2s; }
+.hw textarea.input { resize: vertical; min-height: 96px; line-height: 1.5; }
+.hw .input:focus { border-color: color-mix(in srgb, var(--accent) 70%, transparent); }
+
+/* sheet (bottom on phone, right panel on desktop) */
+.hw .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 40; opacity: 0; transition: opacity .25s; }
+.hw .scrim.show { opacity: 1; }
+.hw .sheet { position: fixed; z-index: 41; left: 0; right: 0; bottom: 0; max-height: 92dvh; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-xl) var(--r-xl) 0 0; padding: 10px 18px calc(22px + var(--safe-b)); transform: translateY(102%); transition: transform .32s var(--ease); box-shadow: var(--shadow); }
+.hw .sheet.show { transform: none; }
+.hw .sheet .grab { width: 38px; height: 5px; border-radius: 9px; background: var(--line-2); margin: 0 auto 12px; }
+@media (min-width: 900px) {
+  .hw .sheet { left: auto; top: 12px; right: 12px; bottom: 12px; width: 440px; max-height: none; border-radius: var(--r-xl); transform: translateX(110%); padding: 22px; }
+  .hw .sheet .grab { display: none; }
+}
+
+/* toast */
+.hw .toast { position: fixed; left: 50%; bottom: calc(96px + var(--safe-b)); transform: translate(-50%, 20px); opacity: 0; z-index: 60; padding: 11px 16px; border-radius: 999px; background: #1d2026; border: 1px solid var(--line-2); font-size: 14px; font-weight: 500; box-shadow: var(--shadow); transition: all .25s var(--ease); pointer-events: none; white-space: nowrap; }
+.hw .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* login */
+.hw-login { min-height: 100dvh; overflow: auto; display: grid; place-items: center; padding: 24px; background:
+  radial-gradient(900px 500px at 80% -10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 60%),
+  radial-gradient(700px 500px at -10% 110%, rgba(233,199,123,.10), transparent 60%), var(--bg); }
+.hw-login .box { width: min(380px, 100%); }
+.hw-login .mark { width: 56px; height: 56px; border-radius: 16px; display: grid; place-items: center; background: var(--card); border: 1px solid var(--line-2); margin-bottom: 22px; }
+.hw-login .mark img { width: 100%; height: 100%; border-radius: 16px; }
+.hw-login h1 { font: 400 40px/1 var(--serif); letter-spacing: -.02em; margin: 8px 0 8px; }
+.hw-login h1 i { color: var(--accent); }
+.hw-login p { color: var(--ink-2); margin: 0 0 22px; }
+.hw-login form { display: grid; gap: 10px; }
+.hw-login .err { min-height: 18px; color: var(--bad); font-size: 13px; }
+.hw-login .btn.primary { height: 48px; font-size: 15px; }
+
+/* app switcher (the Hideaway dock) */
+.hw-switch { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.hw-switch a { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--r); background: var(--bg-2); border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.hw-switch a.on { border-color: var(--line-2); background: var(--card-2); }
+.hw-switch img, .hw-switch .ic { width: 38px; height: 38px; border-radius: 11px; flex: none; }
+.hw-switch b { display: block; font-weight: 600; font-size: 14px; } .hw-switch small { color: var(--ink-3); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { .hw * { transition: none !important; animation: none !important; } }
+.hw-login { position: fixed; inset: 0; z-index: 100; transition: opacity .25s; }
+.hw-login.out { opacity: 0; }
+.hw-login .linkish { margin-top: 6px; border: 0; background: none; color: var(--ink-3); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; }
+.hw-login input { text-align: center; letter-spacing: .14em; }
+.hw .shake { animation: hwshake .38s; }
+@keyframes hwshake { 20%, 60% { transform: translateX(-7px); } 40%, 80% { transform: translateX(7px); } }
+.hw-switch .ic { display: grid; place-items: center; font: 600 17px var(--serif); }
