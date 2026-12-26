@@ -42,3 +42,7 @@ Stack takes balances handed in by link, reads them once, saves them on the devic
 Known names: venmo, cashapp, chase, fidelity, cash. Anything else, or a number Stack can't read, is skipped and noted in Updates. A Fidelity snap is the account's total and wins over older imported holdings. Alpaca stays on its live link.
 
 An iPhone Shortcut per app does the reading on the phone (no email, nothing leaves the device but the link to Stack): Open App, Wait, Take Screenshot, Extract Text from Image, Match Text `\$[\d,]+\.\d{2}`, Get Item from List, then Open URLs with `https://apsframes12.github.io/stack/?snap=<name>:<number>`. The screenshot is never saved to Photos.
+
+## Wishlist links
+
+Paste a product link on a wishlist item (or paste the link in Updates) and Stack looks up the product's photo, name and, when the page shows it, the price, through Microlink's free public preview API. Only the product link is sent. The photo is saved as a link on the device; if a site shares nothing or the photo stops loading, the card falls back to a letter tile and you can add your own photo. Tapping the photo opens the product page.

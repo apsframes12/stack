@@ -244,3 +244,9 @@ html, body.hw { overflow-x: hidden; }
 @keyframes blink { 50% { opacity: .25; } }
 .hero .kicker .tag { margin-left: 2px; }
 .inv-chips .livedot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 6px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.thumb.pv { overflow: hidden; display: grid; place-items: center; background: #f3f2ee; }
+.thumb.pv img { width: 100%; height: 100%; object-fit: contain; padding: 4px; box-sizing: border-box; display: block; }
+.li-card .thumb.pv { width: 58px; height: 58px; }
+.pv-row { display: flex; align-items: center; gap: 12px; min-height: 0; }
+.pv-row:empty { display: none; }
+.pv-row small { color: var(--ink-2); font-size: 13px; }

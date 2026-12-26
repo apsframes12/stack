@@ -722,6 +722,8 @@ const HINT = 'Try "got $40 cash", "Chase is 842", "add AirPods Max to my wishlis
 // Typed update -> change. Every update is kept as a little conversation.
 async function sendUpdate(text) {
   const t = String(text || '').trim(); if (!t) return null;
+  const lk = t.match(/^(?:add\s+)?(https:\/\/\S+)(?:\s+to\s+(?:my\s+)?wish\s?list)?$/i);
+  if (lk) { wishSheet(null, { url: lk[1] }); return null; }
   const a = parseSay(t, ctxNames());
   let reply, ok = false;
   if (!a) reply = 'I didn\u2019t catch a change in that. ' + HINT + '.';
@@ -768,7 +770,36 @@ function updatesMount() {
 let listTab = 'wish';
 const spendable = () => S.d.accounts.filter((a) => !a.archived && a.counts && ['bank', 'wallet', 'cash'].includes(a.kind)).reduce((s, a) => s + Math.max(0, M.accountValue(a, S.d)), 0);
 const PRI = { high: ['High', 'bad'], medium: ['Medium', 'warn'], low: ['Low', 'muted'] };
-const thumb = (x, icn) => x.photo ? `<span class="thumb" style="background-image:url('${x.photo.replace(/'/g, '')}')"></span>` : `<span class="thumb ph">${esc((x.name || '?').slice(0, 1).toUpperCase())}</span>`;
+const safeUrl = (u) => (typeof u === 'string' && /^https:\/\/[^\s'"<>]+$/.test(u) ? u : null);
+const thumb = (x, icn) => (!x.photo && safeUrl(x.image))
+  ? (safeUrl(x.url) ? `<a class="thumb pv" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(x.name || 'product')}">` : '<span class="thumb pv">') + `<img src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-ph="${esc((x.name || '?').slice(0, 1).toUpperCase())}">` + (safeUrl(x.url) ? '</a>' : '</span>')
+  : x.photo ? `<span class="thumb" style="background-image:url('${x.photo.replace(/'/g, '')}')"></span>` : `<span class="thumb ph">${esc((x.name || '?').slice(0, 1).toUpperCase())}</span>`;
+
+// Product link preview: a free public preview service reads the page (browsers can't read other sites directly).
+// Only the product link goes out; the image stays a link saved on this device.
+async function linkPreview(url) {
+  if (!safeUrl(url)) return null;
+  try {
+    const r = await fetch('https://api.microlink.io/?url=' + encodeURIComponent(url), { headers: { accept: 'application/json' } });
+    if (!r.ok) return null; const j = await r.json(); if (j.status !== 'success' || !j.data) return null;
+    const d = j.data; const img = safeUrl(d.image?.url) || safeUrl(d.logo?.url && d.image?.url) || null;
+    let title = String(d.title || '').replace(/\s+/g, ' ').trim();
+    title = title.replace(/\s*[|·–—-]\s*(Amazon\.com|Amazon|Best Buy|Target|Walmart\.com|Walmart|Nike\.com|Apple|eBay)\b.*$/i, '').replace(/^Amazon\.com\s*:\s*/i, '');
+    if (title.length > 70) title = title.slice(0, 70).replace(/[\s,;:.-]+\S*$/, '') + '…';
+    const m = `${d.title || ''} ${d.description || ''}`.match(/\$\s?(\d{1,3}(?:,\d{3})*(?:\.\d{2})?)/);
+    return { image: img, title: title || null, price: m ? +m[1].replace(/,/g, '') : null, site: d.publisher || new URL(url).hostname.replace(/^www\./, '') };
+  } catch { return null; }
+}
+let previewBusy = false;
+async function backfillPreviews() {
+  if (previewBusy || DEMO) return; previewBusy = true;
+  try {
+    const todo = S.d.wishlist.filter((w) => w.status !== 'bought' && safeUrl(w.url) && !w.image && !w.photo && !w.preview_at).slice(0, 3);
+    for (const w of todo) { const pv = await linkPreview(w.url); await putRec('stack.wishlist', { ...w, image: pv?.image || null, site: pv?.site || w.site || null, preview_at: new Date().toISOString() }); }
+  } finally { previewBusy = false; }
+}
+document.addEventListener('error', (e) => { const im = e.target; if (im?.tagName === 'IMG' && im.closest('.thumb.pv')) { const th = im.closest('.thumb'); th.classList.remove('pv'); th.classList.add('ph'); th.textContent = im.dataset.ph || '?'; } }, true);
+
 function listsHTML() {
   const cash = spendable();
   const wants = S.d.wishlist.filter((w) => w.status !== 'bought').sort((a, b) => ({ high: 0, medium: 1, low: 2 }[a.priority] - { high: 0, medium: 1, low: 2 }[b.priority]) || ((a.price ?? 1e12) - (b.price ?? 1e12)));
@@ -787,7 +818,7 @@ function listsHTML() {
   const wishCard = (w) => { const can = w.price && cash >= w.price; const [pl, pc] = PRI[w.priority] || PRI.medium;
     return `<div class="li-card" data-wedit="${w.id}">${thumb(w)}<div class="mid"><div class="nm">${esc(w.name)}</div>
       <div class="sub"><span class="pri ${pc}">${pl}</span>${w.target_date ? ` · by ${fdate(new Date(w.target_date + 'T12:00').getTime())}` : ''}${w.price && cash ? ` · ${can ? '<span class="up">you can cover it</span>' : `${Math.round((w.price / cash) * 100)}% of your cash`}` : ''}</div>
-      <div class="li-acts"><button class="btn sm primary" data-buy="${w.id}">${ic.bag}Buy</button><button class="btn sm ghost" data-wrm="${w.id}">Remove</button>${w.url ? `<a class="btn sm ghost" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">${ic.link}</a>` : ''}</div></div>
+      <div class="li-acts"><button class="btn sm primary" data-buy="${w.id}">${ic.bag}Buy</button><button class="btn sm ghost" data-wrm="${w.id}">Remove</button>${w.url && !(safeUrl(w.image) && !w.photo) ? `<a class="btn sm ghost" href="${esc(w.url)}" target="_blank" rel="noopener noreferrer">${ic.link}</a>` : ''}</div></div>
       <div class="rt"><div class="val">${w.price != null ? amt(w.price) : '<span class="faint">No price</span>'}</div></div></div>`; };
   const sellCard = (x) => `<div class="li-card ${x.status === 'donated' || x.status === 'kept' ? 'dim' : ''}" data-sedit="${x.id}">${thumb(x)}<div class="mid"><div class="nm">${esc(x.name)}</div>
       <div class="sub">${({ deciding: 'Not listed yet', listed: 'Listed' + (x.where ? ' on ' + esc(x.where) : ''), donated: 'Donated', kept: 'Keeping it' })[x.status] || ''}</div>
@@ -817,6 +848,7 @@ function listsMount() {
   $$('.li-card a').forEach((a) => a.addEventListener('click', stop));
   $$('[data-wedit]').forEach((c) => c.onclick = () => wishSheet(S.d.wishlist.find((w) => w.id === c.dataset.wedit)));
   $$('[data-sedit]').forEach((c) => c.onclick = () => sellSheet(S.d.sell.find((x) => x.id === c.dataset.sedit)));
+  if (listTab === 'wish') backfillPreviews();
 }
 async function removeRec(col, id) { if (DEMO) { const k = col === 'stack.sell' ? 'sell' : 'wishlist'; S.d[k] = S.d[k].filter((x) => x.id !== id); render(); return; } await St.saved(); await store.del(col, id); await reload(); }
 async function putRec(col, rec) { if (DEMO) { await memStore().put(col, rec); render(); return; } await St.saved(); await store.put(col, rec); await reload(); }
@@ -830,24 +862,41 @@ function photoField(cur) {
 }
 function bindPhoto(sh, holder) { sh.querySelector('#ph-in').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; holder.photo = await shrink(f); sh.querySelector('#ph .thumb').outerHTML = `<span class="thumb lg" style="background-image:url('${holder.photo}')"></span>`; }; }
 
-function wishSheet(w = null) {
-  const hold = { photo: w?.photo || null };
+function wishSheet(w = null, pre = {}) {
+  const hold = { photo: w?.photo || null, image: w?.image || null, site: w?.site || null };
   sheet(`<h3>${w ? esc(w.name) : 'Add to your <i>wishlist</i>'}</h3><div class="form">
     <label class="field"><span>What is it</span><input class="input" id="w-n" value="${esc(w?.name || '')}" placeholder="AirPods Max" autofocus></label>
     <div class="two"><label class="field"><span>Price</span><div class="moneyin"><input class="input" id="w-p" inputmode="decimal" value="${w?.price ?? ''}" placeholder="549"></div></label>
     <label class="field"><span>Want it by</span><input class="input" id="w-d" type="date" value="${w?.target_date || ''}"></label></div>
     <div class="field"><span>How much you want it</span><div class="seg" id="w-pr">${['high', 'medium', 'low'].map((k) => `<button data-p="${k}" class="${(w?.priority || 'medium') === k ? 'on' : ''}">${PRI[k][0]}</button>`).join('')}</div></div>
-    <label class="field"><span>Link</span><input class="input" id="w-u" value="${esc(w?.url || '')}" placeholder="https://…" inputmode="url"></label>
+    <label class="field"><span>Link</span><input class="input" id="w-u" value="${esc(w?.url || pre.url || '')}" placeholder="Paste the product link" inputmode="url"></label>
+    <div class="pv-row" id="w-pv">${hold.image ? `<span class="thumb pv lg"><img src="${esc(hold.image)}" alt="" referrerpolicy="no-referrer" data-ph="?"></span><small>Photo from ${esc(hold.site || 'the link')}</small>` : ''}</div>
     ${photoField(hold.photo)}
   </div><div class="actions">${w ? `<button class="btn" id="w-rm">Remove</button>` : ''}<button class="btn primary" id="w-s">Save</button></div>`, (sh) => {
     let pri = w?.priority || 'medium';
     $$('#w-pr button', sh).forEach((b) => b.onclick = () => { pri = b.dataset.p; $$('#w-pr button', sh).forEach((x) => x.classList.toggle('on', x === b)); });
     bindPhoto(sh, hold);
+    const pvBox = sh.querySelector('#w-pv'); let lastUrl = w?.url || '';
+    const look = async () => {
+      const u = sh.querySelector('#w-u').value.trim(); if (u === lastUrl) return; lastUrl = u;
+      if (!u) { hold.image = null; pvBox.innerHTML = ''; return; }
+      if (!safeUrl(u)) { pvBox.innerHTML = '<small>Links start with https://</small>'; return; }
+      pvBox.innerHTML = '<span class="thumb lg ph">…</span><small>Looking up the product…</small>';
+      const pv = DEMO ? null : await linkPreview(u); if (sh.querySelector('#w-u').value.trim() !== u) return;
+      hold.image = pv?.image || null; hold.site = pv?.site || null;
+      const n = sh.querySelector('#w-n'), pr = sh.querySelector('#w-p');
+      if (pv?.title && !n.value.trim()) n.value = pv.title;
+      if (pv?.price && !pr.value.trim()) pr.value = pv.price;
+      pvBox.innerHTML = hold.image ? `<span class="thumb pv lg"><img src="${esc(hold.image)}" alt="" referrerpolicy="no-referrer" data-ph="?"></span><small>Photo from ${esc(hold.site || 'the link')}${pv?.price ? ' · price found' : ''}</small>` : `<span class="thumb lg ph">${ic.bag}</span><small>${DEMO ? 'Sample mode skips the lookup.' : 'That site didn\u2019t share a photo. You can add your own below.'}</small>`;
+    };
+    const u0 = sh.querySelector('#w-u'); u0.addEventListener('change', look); u0.addEventListener('paste', () => setTimeout(look, 30)); u0.addEventListener('blur', look);
+    if (pre.url) look();
     sh.querySelector('#w-s').onclick = async () => {
       const name = sh.querySelector('#w-n').value.trim(); if (!name) return toast('Give it a name');
       const url = sh.querySelector('#w-u').value.trim();
-      if (url && !/^https:\/\//.test(url)) return toast('Links start with https://');
-      const rec = { ...(w || { status: 'wanted', created_at: new Date().toISOString(), source: 'manual' }), name, price: num(sh.querySelector('#w-p').value), target_date: sh.querySelector('#w-d').value || null, priority: pri, url: url || null, photo: hold.photo };
+      if (url && !safeUrl(url)) return toast('Links start with https://');
+      if (url && url !== lastUrl) await look();
+      const rec = { ...(w || { status: 'wanted', created_at: new Date().toISOString(), source: 'manual' }), name, price: num(sh.querySelector('#w-p').value), target_date: sh.querySelector('#w-d').value || null, priority: pri, url: url || null, photo: hold.photo, image: url ? hold.image : null, site: url ? hold.site : null, preview_at: url && lastUrl === url ? new Date().toISOString() : (w?.preview_at || null) };
       await putRec('stack.wishlist', rec); closeSheet(); toast(w ? 'Saved' : `Added ${name} to your wishlist`);
     };
     sh.querySelector('#w-rm')?.addEventListener('click', async () => { if (!confirm(`Take ${w.name} off your wishlist?`)) return; await removeRec('stack.wishlist', w.id); closeSheet(); });
