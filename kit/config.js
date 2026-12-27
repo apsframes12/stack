@@ -4,6 +4,12 @@
 export const HIDEAWAY = {
   // Paste the Web client ID from Google Cloud here once Avy makes it (or type it in any app's Settings on a device).
   googleClientId: '9950011007-47863ncd3saf793i0jdupv1j44ebo4t5.apps.googleusercontent.com',
+  // Sign-in (Avy, Dec 27: one email + password on every device, off Supabase): Firebase Authentication,
+  // free Spark plan, Avy's own project. Paste the web app config from Firebase here. These values are public by design.
+  // While this is null, the apps keep the old per-device passcode.
+  firebase: null,
+  // Only these emails can open the Hideaway (empty = any account in Avy's Firebase project).
+  allowEmails: [],
   tz: 'America/Chicago',
   home: { name: 'Prosper, TX', lat: 33.24, lon: -96.8 },
   avenue: 'https://apsframes12.github.io/avenue/',
