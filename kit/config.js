@@ -3,7 +3,7 @@
 // it only works from the addresses Avy lists in his own Google Cloud project.
 export const HIDEAWAY = {
   // Paste the Web client ID from Google Cloud here once Avy makes it (or type it in any app's Settings on a device).
-  googleClientId: '',
+  googleClientId: '9950011007-47863ncd3saf793i0jdupv1j44ebo4t5.apps.googleusercontent.com',
   tz: 'America/Chicago',
   home: { name: 'Prosper, TX', lat: 33.24, lon: -96.8 },
   avenue: 'https://apsframes12.github.io/avenue/',

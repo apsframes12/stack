@@ -2,7 +2,7 @@
 // (IndexedDB 'hideaway', collections 'stack.*'), which can back up to your own Google Drive.
 // Keys for Alpaca/Finnhub stay on this device only (store meta, never synced, never in a repo).
 import { store } from '../kit/store.js';
-import { accountValue, netWorth, fmt } from './model.js?v=13';
+import { accountValue, netWorth, fmt } from './model.js?v=14';
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const nowISO = () => new Date().toISOString();
